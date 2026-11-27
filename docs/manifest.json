@@ -1,0 +1,49 @@
+{
+  "$schema": "https://terbium.app/schemas/manifest/v1.json",
+  "manifest_version": 1,
+  "updated_at": "2026-11-28T00:48:00Z",
+  "project": {
+    "id": "thingdeck",
+    "name": "Thing Deck",
+    "description": "Turn your Spotify Car Thing into a customizable Stream Deck & live Bento widget dashboard for macOS — zero listening ports on Mac.",
+    "publisher": "semico",
+    "publisher_url": "https://github.com/semico",
+    "license": "MIT",
+    "website": "https://thingdeck.win",
+    "source_url": "https://github.com/semico/thingdeck",
+    "issue_url": "https://github.com/semico/thingdeck/issues",
+    "support_url": "https://github.com/semico/thingdeck/issues",
+    "icon_url": "https://thingdeck.win/assets/logo.png",
+    "banner_url": "https://thingdeck.win/og.png",
+    "screenshots": []
+  },
+  "channels": {
+    "stable": {
+      "name": "Stable",
+      "description": "Standalone Thing Deck OS image with thingdeckd v0.2.0, Chromium Kiosk, CJK/Emoji fonts, and starter plugins.",
+      "stability": "stable",
+      "default": true,
+      "latest": "0.2.0",
+      "releases": [
+        "0.2.0"
+      ]
+    }
+  },
+  "releases": {
+    "0.2.0": {
+      "version": "0.2.0",
+      "channel": "stable",
+      "released_at": "2026-11-28T00:48:00Z",
+      "summary": "Initial standalone Thing Deck OS release (Linux 7.0.2-superbird, thingdeckd v0.2.0, Studio, plugins).",
+      "changelog": "## Thing Deck v0.2.0\n\n- Standalone Yocto Linux 7.0.2-superbird OS image\n- Custom Thing Deck U-Boot boot logo & Weston splash\n- Preinstalled thingdeckd v0.2.0, Visual Studio, CJK & Emoji fonts, BlueZ5, OpenSSH\n- Built-in starter plugins: world-clock & countdown\n",
+      "changelog_url": "https://github.com/semico/thingdeck/releases/tag/v0.2.0",
+      "yanked": null,
+      "deprecated": false,
+      "download": {
+        "url": "https://thingdeck.win/r/v0.2.0/thingdeck-image-superbird-flashthing.zip",
+        "size": 366324432,
+        "sha256": "a5a4248f89f9b86e681df5e326d464777786740989e15e8644557c4e94b52e3b"
+      }
+    }
+  }
+}
