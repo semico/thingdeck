@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Thing Deck — Open-Source Stream Deck &amp; Bento Dashboard for Spotify Car Thing</title>
-  <meta name="description" content="Turn your Spotify Car Thing into a customizable Stream Deck, macro pad, and live Bento widget dashboard for macOS. Standalone Yocto Linux firmware, zero listening ports on Mac, USB &amp; Bluetooth support." />
-  <meta name="keywords" content="Spotify Car Thing, Stream Deck, Car Thing custom firmware, Car Thing macOS, Car Thing macro pad, Car Thing dashboard, Thing Deck, BridgeThing alternative, DeskThing alternative, Superbird Linux" />
+  <meta name="description" content="Turn your Spotify Car Thing into a customizable Stream Deck, macro pad, and live Bento widget dashboard for macOS. Standalone Yocto Linux firmware, browser WebUSB flashing via terbium.app, zero listening ports on Mac." />
+  <meta name="keywords" content="Spotify Car Thing, Stream Deck, Car Thing custom firmware, Car Thing macOS, Car Thing macro pad, Car Thing dashboard, Thing Deck, DeskThing alternative, BridgeThing alternative, Superbird Linux, terbium.app" />
   <meta name="author" content="Thing Deck Contributors" />
-  <meta name="theme-color" content="#0a0c0e" />
+  <meta name="theme-color" content="#f5f6f8" />
   <link rel="canonical" href="https://semico.github.io/thingdeck/" />
   <link rel="icon" type="image/png" href="./assets/logo.png" />
   <link rel="apple-touch-icon" href="./assets/logo.png" />
@@ -27,13 +27,13 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Thing Deck — Stream Deck &amp; Bento Dashboard for Spotify Car Thing" />
-  <meta name="twitter:description" content="Revive your Spotify Car Thing as a tactile macOS Stream Deck &amp; Bento widget dashboard. Standalone Yocto firmware, USB + Bluetooth, zero listening ports on Mac." />
+  <meta name="twitter:description" content="Revive your Spotify Car Thing as a tactile macOS Stream Deck &amp; Bento widget dashboard. Standalone Yocto firmware, WebUSB flashing, USB + Bluetooth, zero listening ports on Mac." />
   <meta name="twitter:image" content="https://semico.github.io/thingdeck/og.png" />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles.css" />
 
@@ -72,6 +72,14 @@
           },
           {
             "@type": "Question",
+            "name": "Can I flash Thing Deck directly in my browser?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Download thingdeck-image-superbird-flashthing.zip from GitHub Releases, put your Car Thing into Maskrom mode by holding top buttons 1 and 4 while plugging in USB, and flash directly in Chrome or Edge using terbium.app via WebUSB."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Do I have to erase my existing Nocturne or BridgeThing firmware?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -83,15 +91,7 @@
             "name": "Can I use Thing Deck over Bluetooth without a USB cable?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Thing Deck supports automatic failover between USB networking and Bluetooth RFCOMM channel 4, so you can mount your Car Thing anywhere on your desk."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I build custom widgets or connect my own APIs?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Thing Deck includes both Zero-Code Data Cards (run local shell scripts or HTTP requests via Mac RPC) and a .zip Widget Plugin system with official starter plugins for Countdown and World Clock."
+              "text": "Yes. Thing Deck supports automatic failover between USB networking and Bluetooth RFCOMM channel 4, so you can place your Car Thing anywhere on your desk."
             }
           }
         ]
@@ -101,67 +101,56 @@
   </script>
 </head>
 <body>
-  <div class="blueprint-bg" aria-hidden="true"></div>
-
-  <header class="site-header">
-    <div class="container header-inner">
+  <div class="header-wrap">
+    <header class="site-header">
       <a href="#top" class="brand" aria-label="Thing Deck Home">
         <img src="./assets/logo.png" alt="Thing Deck logo" width="28" height="28" />
-        <span>thingdeck</span>
-        <span class="brand-badge">v0.2.0</span>
+        <span>Thing Deck</span>
+        <span class="ver-pill">v0.2.0</span>
       </a>
       <nav class="nav" aria-label="Primary navigation">
-        <a href="#features" class="hide-sm">features</a>
-        <a href="#architecture" class="hide-sm">architecture</a>
-        <a href="#plugins" class="hide-sm">plugins</a>
-        <a href="#install">install</a>
-        <a href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer">github</a>
-        <a href="https://github.com/semico/thingdeck/releases/latest" class="nav-cta" target="_blank" rel="noopener noreferrer">download</a>
+        <a href="#features" class="hide-sm">Features</a>
+        <a href="#architecture" class="hide-sm">Architecture</a>
+        <a href="#install">Install</a>
+        <a href="#faq" class="hide-sm">FAQ</a>
+        <a href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer" class="hide-sm">GitHub</a>
+        <a href="https://github.com/semico/thingdeck/releases/latest" target="_blank" rel="noopener noreferrer" class="nav-cta">Download</a>
       </nav>
-    </div>
-  </header>
+    </header>
+  </div>
 
   <main id="top">
     <!-- Hero -->
     <section class="hero">
-      <div class="container hero-grid">
-        <div>
-          <div class="eyebrow">
-            <span class="eyebrow-dot" aria-hidden="true"></span>
-            <span>open firmware for spotify car thing</span>
-          </div>
-          <h1>
-            Turn your Car Thing into a <span class="accent">tactile Stream Deck</span> for Mac.
-          </h1>
-          <p class="hero-lead">
-            A standalone Yocto Linux image, visual Bento Studio, and native Swift macOS menu bar companion.
-            Zero listening ports on your Mac. Connects automatically over USB or Bluetooth.
-          </p>
-          <div class="btn-row">
-            <a class="btn btn-primary" href="https://github.com/semico/thingdeck/releases/latest" target="_blank" rel="noopener noreferrer">
-              Download v0.2.0
-            </a>
-            <a class="btn btn-secondary" href="#install">
-              Install Guide
-            </a>
-            <a class="btn btn-secondary" href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer">
-              View Source
-            </a>
-          </div>
-          <div class="hero-meta">
-            <span>MIT Licensed</span>
-            <span>•</span>
-            <span>Linux 7.0.2-superbird</span>
-            <span>•</span>
-            <span>USB + Bluetooth RFCOMM</span>
-          </div>
+      <div class="container">
+        <div class="hero-badge">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Open-source firmware &amp; macOS companion for Spotify Car Thing</span>
+        </div>
+        <h1>
+          A tactile <span class="hl">Stream Deck &amp; Bento</span> dashboard for your Mac.
+        </h1>
+        <p class="hero-sub">
+          Give your Spotify Car Thing a second life with standalone Linux firmware, a pixel-exact visual Studio, and a native Swift macOS menu bar app — with zero listening ports on your Mac.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#install">Flash in Browser (terbium.app)</a>
+          <a class="btn btn-secondary" href="https://github.com/semico/thingdeck/releases/latest" target="_blank" rel="noopener noreferrer">Download v0.2.0</a>
+          <a class="btn btn-secondary" href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+        <div class="hero-meta">
+          <span>MIT License</span>
+          <span>•</span>
+          <span>Standalone Yocto OS (Linux 7.0.2)</span>
+          <span>•</span>
+          <span>USB &amp; Bluetooth RFCOMM</span>
         </div>
 
-        <div class="device-stage" aria-label="Interactive Thing Deck hardware preview">
-          <div class="device-glow" aria-hidden="true"></div>
+        <!-- Sculptural Interactive Hardware Preview -->
+        <div class="showcase-card" aria-label="Interactive Thing Deck hardware preview">
           <div class="device-shell">
             <div class="device-screen">
-              <!-- Slide 1: Home Bento Deck -->
+              <!-- Slide 1 -->
               <div class="screen-slide active" data-slide="0">
                 <div class="ds-topbar">
                   <div class="ds-topkey">⏮ Prev Tab</div>
@@ -177,12 +166,12 @@
                   </div>
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#064e3b,#0f766e);">
                     <div class="ds-label">Mac Performance</div>
-                    <div class="ds-val">21% <span style="font-size:10px;opacity:.7">CPU</span></div>
+                    <div class="ds-val">21% <span style="font-size:11px;opacity:.7">CPU</span></div>
                     <div class="ds-sub">RAM 24 / 36 GB · BAT 80%</div>
                   </div>
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#312e81,#4f46e5);">
                     <div class="ds-label">Now Playing</div>
-                    <div class="ds-val" style="font-size:13px;">Midnight City</div>
+                    <div class="ds-val" style="font-size:15px;">Midnight City</div>
                     <div class="ds-sub">M83 · ⏮  ⏯  ⏭</div>
                   </div>
                   <div class="ds-card" style="background:#1e293b;align-items:center;justify-content:center;gap:4px;">
@@ -201,7 +190,7 @@
                 </div>
               </div>
 
-              <!-- Slide 2: Developer Smart Context Screen -->
+              <!-- Slide 2 -->
               <div class="screen-slide" data-slide="1">
                 <div class="ds-topbar">
                   <div class="ds-topkey">⌘K Palette</div>
@@ -220,7 +209,7 @@
                   </div>
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#1e1b4b,#312e81);">
                     <div class="ds-label">Smart Context (-1)</div>
-                    <div class="ds-val" style="font-size:14px;">Dev Workspace</div>
+                    <div class="ds-val" style="font-size:16px;">Dev Workspace</div>
                     <div class="ds-sub">AUTO-SWITCHED ON FOCUS</div>
                   </div>
                   <div class="ds-card" style="background:#334155;align-items:center;justify-content:center;gap:4px;">
@@ -233,7 +222,7 @@
                   </div>
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#111827,#1f2937);">
                     <div class="ds-label">API Data Card · CI Status</div>
-                    <div class="ds-val" style="font-size:14px;color:#34d399;">● Passing</div>
+                    <div class="ds-val" style="font-size:16px;color:#34d399;">● Passing</div>
                     <div class="ds-sub">main · 42s ago via Mac RPC</div>
                   </div>
                 </div>
@@ -244,7 +233,7 @@
                 </div>
               </div>
 
-              <!-- Slide 3: World Clock & Plugins -->
+              <!-- Slide 3 -->
               <div class="screen-slide" data-slide="2">
                 <div class="ds-topbar">
                   <div class="ds-topkey">☀️ Bright +</div>
@@ -255,7 +244,7 @@
                 <div class="ds-bento">
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#134e4a,#0f766e);">
                     <div class="ds-label">Plugin · World Clock</div>
-                    <div class="ds-val" style="font-size:13px;">SF 09:41 · TYO 01:41</div>
+                    <div class="ds-val" style="font-size:15px;">SF 09:41 · TYO 01:41</div>
                     <div class="ds-sub">LDN 17:41 · LIVE ESM PLUGIN</div>
                   </div>
                   <div class="ds-card ds-c2" style="background:linear-gradient(135deg,#4c1d95,#6d28d9);">
@@ -265,7 +254,7 @@
                   </div>
                   <div class="ds-card ds-c2" style="background:#172554;">
                     <div class="ds-label">Sticky Note</div>
-                    <div class="ds-val" style="font-size:12px;">Ship v0.2.0 firmware</div>
+                    <div class="ds-val" style="font-size:14px;">Ship v0.2.0 firmware</div>
                     <div class="ds-sub">UPDATED LIVE FROM STUDIO</div>
                   </div>
                   <div class="ds-card" style="background:#1e293b;align-items:center;justify-content:center;gap:4px;">
@@ -286,268 +275,216 @@
             </div>
             <img class="device-frame" src="./assets/car-thing-frame.webp" alt="Spotify Car Thing hardware running Thing Deck" width="1600" height="980" />
           </div>
-          <div class="screen-switcher" role="tablist" aria-label="Preview screens">
-            <button class="screen-pill active" type="button" data-target="0">Home Bento</button>
-            <button class="screen-pill" type="button" data-target="1">Smart Dev (-1)</button>
-            <button class="screen-pill" type="button" data-target="2">Plugins</button>
+          <div class="switcher" role="tablist" aria-label="Preview screens">
+            <button class="sw-btn active" type="button" data-target="0">Home Bento</button>
+            <button class="sw-btn" type="button" data-target="1">Smart Dev (-1)</button>
+            <button class="sw-btn" type="button" data-target="2">Plugins</button>
           </div>
         </div>
       </div>
     </section>
 
-    <div class="container">
-      <div class="schematic-flow">
-
-        <!-- u1: Features -->
-        <section id="features" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">u1 — capabilities</p>
-          <h2>Built for the exact hardware on your desk.</h2>
-          <p class="sec-desc">
-            Every physical key, rotary dial click, and pixel of the 800×480 touchscreen is mapped cleanly —
-            from hardware-aligned top button labels to per-screen overrides and automatic app-aware switching.
+    <!-- Bento Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker">Features</span>
+          <h2>Designed around every button, dial, and pixel.</h2>
+          <p class="sec-sub">
+            Mix live widgets and Stream Deck triggers on a flexible Bento grid — configured visually in Studio with instant live preview.
           </p>
-          <div class="grid-3">
-            <article class="card">
-              <div class="card-kicker">01 / BENTO GRID</div>
-              <h3>Free-Form Screens</h3>
-              <p>Compose 3×2 to 5×3 grids with 1×1 through 5×1 cards. Mix live Clock, CPU/RAM sparklines, Apple-style Now Playing with album art, Pomodoro, Sticky Notes, and custom icons.</p>
-            </article>
-            <article class="card">
-              <div class="card-kicker">02 / VISUAL STUDIO</div>
-              <h3>Pixel-Exact Live Editor</h3>
-              <p>Drag actions onto a 1:1 Car Thing hardware preview right inside ThingDeck.app or any browser. Upload custom PNG/WebP icons, toggle Icon-Only mode, and drag tabs to reorder screens.</p>
-            </article>
-            <article class="card">
-              <div class="card-kicker">03 / SMART CONTEXT</div>
-              <h3>Auto App-Aware Screen</h3>
-              <p>The Smart <code>-1</code> screen automatically detects your frontmost macOS app (Browser, AI, Dev, Chat, Mail, Creative) and switches keymaps on the fly — falling back home when unmatched.</p>
-            </article>
-            <article class="card">
-              <div class="card-kicker">04 / HARDWARE KEYS</div>
-              <h3>Global + Per-Screen Overrides</h3>
-              <p>Bind global defaults to the 4 top preset keys, settings key, back key, and big rotary dial — or override any key on a specific screen with one toggle.</p>
-            </article>
-            <article class="card">
-              <div class="card-kicker">05 / ACTIONS</div>
-              <h3>Deep macOS Automation</h3>
-              <p>Trigger Hotkeys, A/B Hotkey toggles, Browser Tab Switch, Open App/URL, Text Paste, Window Snapping, Mic Mute, Multi-Action Macros, AppleScript, Shell, HTTP Webhooks, and Shortcuts.</p>
-            </article>
-            <article class="card">
-              <div class="card-kicker">06 / STANDALONE OS</div>
-              <h3>Pure Yocto Superbird Image</h3>
-              <p>Dedicated Linux 7.0.2 firmware built cleanly on <code>yocto-superbird</code> with custom U-Boot logo, Weston splash, Chromium Kiosk, CJK &amp; Emoji fonts, and BlueZ5.</p>
-            </article>
-          </div>
-        </section>
+        </div>
 
-        <!-- u2: Zero-Port Architecture -->
-        <section id="architecture" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">u2 — zero-port mac architecture</p>
-          <h2>No local servers. No firewall prompts.</h2>
-          <p class="sec-desc">
-            Unlike traditional Car Thing bridges that run Node or Electron servers on your laptop,
-            Thing Deck keeps the entire server, config store, icon storage, and Studio UI on the Car Thing itself.
-          </p>
-          <div class="arch-box">
-            <div class="arch-node">
-              <h3>macOS · ThingDeck.app</h3>
-              <div class="card-kicker">NATIVE SWIFT MENU BAR APP</div>
-              <ul>
-                <li>Zero listening TCP/UDP ports</li>
-                <li>Outbound WebSocket over USB or Bluetooth RFCOMM</li>
-                <li>Executes hotkeys, media, Now Playing &amp; RPC tasks</li>
-                <li>Embedded Studio window with native file picker</li>
-              </ul>
-            </div>
-            <div class="arch-link">
-              <span class="arch-arrow">USB 10.42.1.42:7700</span>
-              <span>or automatic failover</span>
-              <span class="arch-arrow">Bluetooth RFCOMM ch 4</span>
-            </div>
-            <div class="arch-node">
-              <h3>Car Thing · thingdeckd</h3>
-              <div class="card-kicker">ZERO-DEPENDENCY GO DAEMON</div>
-              <ul>
-                <li>Serves 800×480 Kiosk UI &amp; Visual Studio</li>
-                <li>Stores <code>config.json</code>, icons &amp; plugins locally</li>
-                <li>Proxies Zero-Code Data Cards via <code>/api/rpc</code></li>
-                <li>mDNS <code>thingdeck.local</code> + OpenSSH</li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- u3: Plugins & Zero-Code Cards -->
-        <section id="plugins" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">u3 — extensibility</p>
-          <h2>Zero-Code Data Cards &amp; .zip Widget Plugins.</h2>
-          <p class="sec-desc">
-            Pull live numbers from any local shell command or REST API directly into a Bento card via Mac RPC,
-            or drop a lightweight ES module <code>.zip</code> plugin into Studio — no firmware rebuild required.
-          </p>
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-kicker">SHIPPING TODAY</div>
-              <h3>Built-in Widgets &amp; Starter Plugins</h3>
-              <p style="margin-bottom:14px;">Everything below works out of the box on v0.2.0:</p>
-              <ul class="chip-list">
-                <li class="chip">clock &amp; weather</li>
-                <li class="chip">cpu / ram sparkline</li>
-                <li class="chip">now playing + artwork</li>
-                <li class="chip">pomodoro timer</li>
-                <li class="chip">sticky notes</li>
-                <li class="chip">script / api data card</li>
-                <li class="chip">world-clock plugin</li>
-                <li class="chip">countdown plugin</li>
-                <li class="chip accent">your .zip plugin</li>
-              </ul>
-            </div>
-            <div class="card">
-              <div class="card-kicker">PLUGIN STRUCTURE</div>
-              <h3>Two Files. Instant Install.</h3>
-              <p>Package a <code>manifest.json</code> (auto-generates the Studio config form) and an ES module <code>widget.js</code> into a zip and upload in Studio.</p>
-              <pre class="code-block"><code>my-widget.zip
-├── manifest.json   # metadata + Studio form fields
-└── widget.js       # export default { mount(el, ctx) }</code></pre>
-            </div>
-          </div>
-        </section>
-
-        <!-- u4: Hardware & Firmware Specs -->
-        <section id="specs" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">u4 — system specifications</p>
-          <h2>Clean stack, small footprint.</h2>
-          <div class="spec-grid">
-            <div class="spec-cell"><span class="spec-k">target hardware</span><span class="spec-v">Spotify Car Thing (Superbird)</span></div>
-            <div class="spec-cell"><span class="spec-k">kernel</span><span class="spec-v">Linux 7.0.2-superbird (aarch64)</span></div>
-            <div class="spec-cell"><span class="spec-k">display</span><span class="spec-v">800×480 Weston + Chromium Kiosk</span></div>
-            <div class="spec-cell"><span class="spec-k">daemon</span><span class="spec-v">Go static binary (~6.6 MB)</span></div>
-            <div class="spec-cell"><span class="spec-k">mac companion</span><span class="spec-v">Native Swift (macOS 13+)</span></div>
-            <div class="spec-cell"><span class="spec-k">transport</span><span class="spec-v">USB RNDIS + Bluetooth RFCOMM</span></div>
-            <div class="spec-cell"><span class="spec-k">fonts included</span><span class="spec-v">Noto Sans CJK + Color Emoji</span></div>
-            <div class="spec-cell"><span class="spec-k">hostname</span><span class="spec-v">thingdeck.local (10.42.1.42)</span></div>
-          </div>
-        </section>
-
-        <!-- sw1: Install -->
-        <section id="install" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">sw1 — install</p>
-          <h2>Two ways to run Thing Deck.</h2>
-          <p class="sec-desc">
-            Flash the standalone Thing Deck OS image for the cleanest experience, or try Thing Deck non-destructively on top of Nocturne or BridgeThing.
-          </p>
-
-          <div class="channel-row">
-            <div class="channel-info">
-              <h3>Standalone Thing Deck OS <span class="brand-badge">recommended</span></h3>
-              <p>Complete flashable Yocto image (349 MB) + native macOS companion app. Flash right in Chrome/Edge via WebUSB.</p>
-            </div>
-            <div class="btn-row" style="margin-bottom:0;">
-              <a class="btn btn-primary" href="https://terbium.app/" target="_blank" rel="noopener noreferrer">
-                Flash in Browser (terbium.app) ↗
-              </a>
-              <a class="btn btn-secondary" href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip">
-                Download Firmware (.zip)
-              </a>
-            </div>
-          </div>
-
-          <div class="grid-2" style="margin: 16px 0 24px;">
-            <div class="card">
-              <div class="card-kicker">OPTION A / WEBUSB IN BROWSER (EASIEST)</div>
-              <h3>Flash with terbium.app</h3>
-              <p style="margin-bottom:10px;">No terminal or CLI install needed — works in Chrome, Edge, Arc, or Brave:</p>
-              <ol style="margin:0 0 14px;padding-left:18px;color:var(--text-muted);font-size:13.5px;display:flex;flex-direction:column;gap:6px;">
-                <li>Download <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip" style="color:var(--accent);text-decoration:underline;">thingdeck-image-superbird-flashthing.zip</a> and <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/ThingDeck-v0.2.0-macos.zip" style="color:var(--accent);text-decoration:underline;">ThingDeck-v0.2.0-macos.zip</a>.</li>
-                <li>Unplug Car Thing, hold top buttons <strong>1 + 4</strong>, and plug USB directly into your Mac (screen stays black = Maskrom mode).</li>
-                <li>Open <a href="https://terbium.app/" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">terbium.app</a>, choose the downloaded firmware <code>.zip</code>, select your Car Thing via WebUSB, and click Flash (~60s).</li>
-                <li>Unplug &amp; replug USB to boot Thing Deck OS, then launch <code>ThingDeck.app</code>.</li>
-              </ol>
-              <a class="btn btn-primary" href="https://terbium.app/" target="_blank" rel="noopener noreferrer" style="padding:8px 14px;font-size:12px;">
-                Launch terbium.app ↗
-              </a>
-            </div>
-
-            <div class="card">
-              <div class="card-kicker">OPTION B / COMMAND LINE</div>
-              <h3>Flash with flashthing-cli</h3>
-              <p>Prefer the terminal? Put your Car Thing in Maskrom mode (hold top buttons <strong>1 + 4</strong> while plugging in USB) and flash directly:</p>
-              <div class="code-block">
-                <button class="copy-btn" type="button" data-copy="flashthing-cli thingdeck-image-superbird-flashthing.zip">copy</button>
-                <code><span class="prompt">$ </span>flashthing-cli thingdeck-image-superbird-flashthing.zip</code>
+        <div class="bento-grid">
+          <article class="bento-card span-7 dark">
+            <div class="card-icon">🎛️</div>
+            <div>
+              <h3>Pixel-Exact Visual Studio</h3>
+              <p>Design screens inside a 1:1 Car Thing hardware preview right in ThingDeck.app or any browser. Drag actions onto tiles, upload custom PNG/WebP icons, switch entire screens to Icon-Only mode, and reorder screens like browser tabs.</p>
+              <div class="tag-row">
+                <span class="tag">3×2 to 5×3 Grids</span>
+                <span class="tag">1×1 to 5×1 Spans</span>
+                <span class="tag">Icon-Only Mode</span>
+                <span class="tag">Global &amp; Per-Screen Keys</span>
               </div>
-              <p style="margin-top:12px;">Unplug and replug USB to boot into Thing Deck OS. Unzip <code>ThingDeck-v0.2.0-macos.zip</code>, drag <code>ThingDeck.app</code> to <code>/Applications</code>, and launch it.</p>
             </div>
-          </div>
+          </article>
 
-          <div class="channel-row">
-            <div class="channel-info">
-              <h3>Non-Destructive Overlay</h3>
-              <p>Keep existing Nocturne or BridgeThing firmware and toggle modes anytime via SSH.</p>
+          <article class="bento-card span-5">
+            <div class="card-icon">🧠</div>
+            <div>
+              <h3>Smart Context Screen (-1)</h3>
+              <p>Automatically detects your frontmost macOS app (Browser, AI, Dev, Chat, Mail, Creative) and loads tailored shortcuts — falling back to your home screen when unmatched.</p>
+              <div class="tag-row">
+                <span class="tag">Auto-Switch</span>
+                <span class="tag">Custom App Rules</span>
+              </div>
             </div>
-            <a class="btn btn-secondary" href="https://github.com/semico/thingdeck#option-2-install-on-existing-nocturne-or-bridgething-non-destructive" target="_blank" rel="noopener noreferrer">
-              Read Overlay Guide
-            </a>
-          </div>
-        </section>
+          </article>
 
-        <!-- FAQ -->
-        <section id="faq" class="sec">
-          <span class="sec-node" aria-hidden="true"></span>
-          <p class="sec-tag">u5 — frequently asked questions</p>
-          <h2>Common questions.</h2>
-          <div class="faq-list">
-            <details class="faq-item" open>
-              <summary>Does Thing Deck open any network ports on my Mac?</summary>
-              <p>No. Thing Deck is built around a strict zero-listening-port architecture on macOS. All web servers, config files, and plugins live on the Car Thing, while <code>ThingDeck.app</code> initiates outbound connections over USB or Bluetooth RFCOMM.</p>
-            </details>
-            <details class="faq-item">
-              <summary>Can I switch back to Nocturne or BridgeThing later?</summary>
-              <p>Yes. If you use the non-destructive overlay installer, run <code>./switch-mode.sh native</code> anytime. If you flash standalone Thing Deck OS, you can always re-flash any Superbird image via Maskrom mode (buttons 1 + 4).</p>
-            </details>
-            <details class="faq-item">
-              <summary>Does it work over Bluetooth without a USB cable?</summary>
-              <p>Yes. Pair your Car Thing with macOS Bluetooth and <code>ThingDeck.app</code> will automatically fall back to Bluetooth RFCOMM channel 4 whenever USB is unplugged.</p>
-            </details>
-            <details class="faq-item">
-              <summary>How is Thing Deck different from DeskThing or BridgeThing?</summary>
-              <p>BridgeThing focuses on restoring Spotify and hosting general web apps; DeskThing runs a server on your computer. Thing Deck is purpose-built as a tactile macOS Stream Deck + Bento Widget Dashboard with zero listening ports on Mac, hardware-aligned Studio preview, and an independent Yocto OS image.</p>
-            </details>
-          </div>
-        </section>
+          <article class="bento-card span-4">
+            <div class="card-icon">🎵</div>
+            <div>
+              <h3>Apple-Style Now Playing</h3>
+              <p>Real album artwork, blurred backdrop, live playback progress bar, and crisp transport controls — works universally across macOS media apps.</p>
+            </div>
+          </article>
 
+          <article class="bento-card span-4">
+            <div class="card-icon">⚡</div>
+            <div>
+              <h3>Deep macOS Automation</h3>
+              <p>Hotkeys, A/B Hotkey toggles, Browser Tab Switch, Open App/URL, Text Paste, Window Snapping, Mic Mute, Multi-Action Macros, AppleScript, Shell, Webhooks, and Shortcuts.</p>
+            </div>
+          </article>
+
+          <article class="bento-card span-4">
+            <div class="card-icon">🧩</div>
+            <div>
+              <h3>.zip Plugins &amp; Data Cards</h3>
+              <p>Drop a lightweight ES module <code>.zip</code> widget into Studio (<code>world-clock</code> &amp; <code>countdown</code> included), or pull live JSON/shell stats via Zero-Code Data Cards.</p>
+            </div>
+          </article>
+        </div>
       </div>
-    </div>
+    </section>
+
+    <!-- Zero-Port Architecture -->
+    <section id="architecture" class="section" style="padding-top:20px;">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker">Architecture</span>
+          <h2>Zero listening ports on your Mac.</h2>
+          <p class="sec-sub">
+            The server, Studio editor, icons, and plugins all live on the Car Thing itself. Your Mac runs a tiny native Swift menu bar app that only connects outbound.
+          </p>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-pane">
+            <h3>ThingDeck.app</h3>
+            <span class="arch-role">NATIVE SWIFT · MACOS 13+</span>
+            <ul>
+              <li>Zero listening TCP or UDP ports</li>
+              <li>Outbound WebSocket over USB or Bluetooth RFCOMM</li>
+              <li>Streams CPU/RAM, Now Playing artwork &amp; active app</li>
+              <li>Executes hotkeys, macros, AppleScript &amp; RPC tasks</li>
+            </ul>
+          </div>
+          <div class="arch-bridge">
+            <span class="bridge-pill">USB 10.42.1.42:7700</span>
+            <span>automatic failover</span>
+            <span class="bridge-pill alt">Bluetooth RFCOMM ch 4</span>
+          </div>
+          <div class="arch-pane">
+            <h3>thingdeckd</h3>
+            <span class="arch-role">STATIC GO DAEMON · CAR THING</span>
+            <ul>
+              <li>Hosts 800×480 Kiosk UI &amp; Visual Studio</li>
+              <li>Stores <code>config.json</code>, icons &amp; plugins locally</li>
+              <li>Proxies Zero-Code Data Cards via <code>/api/rpc</code></li>
+              <li>Clean Linux 7.0.2-superbird + mDNS <code>thingdeck.local</code></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="specs-strip">
+          <div class="spec-pill"><span class="spec-k">Hardware</span><span class="spec-v">Spotify Car Thing (Superbird)</span></div>
+          <div class="spec-pill"><span class="spec-k">Standalone OS</span><span class="spec-v">Yocto Linux 7.0.2 (aarch64)</span></div>
+          <div class="spec-pill"><span class="spec-k">UI Runtime</span><span class="spec-v">Weston + Chromium Kiosk</span></div>
+          <div class="spec-pill"><span class="spec-k">Fonts</span><span class="spec-v">Noto Sans CJK + Color Emoji</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker">Get Started</span>
+          <h2>Flash directly in your browser in 60 seconds.</h2>
+          <p class="sec-sub">
+            Use WebUSB in Chrome or Edge via <strong>terbium.app</strong> — no CLI tools required — or flash from the terminal.
+          </p>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card featured">
+            <div>
+              <span class="ver-pill">Recommended · WebUSB</span>
+              <h3 style="margin:10px 0 6px;font-size:22px;">Flash Standalone Thing Deck OS in Browser</h3>
+              <p style="margin:0;color:var(--ink-muted);font-size:14.5px;">Works in Chrome, Edge, Arc, or Brave on macOS without installing any flashing tools.</p>
+            </div>
+            <ol class="step-list">
+              <li>Download the firmware image <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip">thingdeck-image-superbird-flashthing.zip</a> (349 MB) and <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/ThingDeck-v0.2.0-macos.zip">ThingDeck-v0.2.0-macos.zip</a>.</li>
+              <li>Unplug your Car Thing, hold top buttons <strong>1 + 4</strong>, and plug USB directly into your Mac (screen stays black = Maskrom mode).</li>
+              <li>Open <a href="https://terbium.app/" target="_blank" rel="noopener noreferrer">terbium.app</a>, pick the downloaded firmware <code>.zip</code>, connect your Car Thing via WebUSB, and click Flash (~60s).</li>
+              <li>Unplug and replug USB to boot Thing Deck OS, then move <code>ThingDeck.app</code> to <code>/Applications</code> and launch it.</li>
+            </ol>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;">
+              <a class="btn btn-primary" href="https://terbium.app/" target="_blank" rel="noopener noreferrer">Open terbium.app ↗</a>
+              <a class="btn btn-secondary" href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip">Download Firmware (.zip)</a>
+            </div>
+          </div>
+
+          <div class="install-card">
+            <div>
+              <span class="ver-pill" style="background:var(--surface-tint);color:var(--ink-muted);">CLI &amp; Overlay Options</span>
+              <h3 style="margin:10px 0 6px;font-size:20px;">Terminal Flash or Non-Destructive Install</h3>
+              <p style="margin:0;color:var(--ink-muted);font-size:14.5px;">Prefer the command line? Flash in Maskrom mode with <code>flashthing-cli</code>:</p>
+            </div>
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy="flashthing-cli thingdeck-image-superbird-flashthing.zip">copy</button>
+              <code>flashthing-cli thingdeck-image-superbird-flashthing.zip</code>
+            </div>
+            <p style="margin:0;color:var(--ink-muted);font-size:14px;">
+              Already running <strong>Nocturne</strong> or <strong>BridgeThing</strong>? You can also install Thing Deck non-destructively via SSH and switch back anytime with <code>./switch-mode.sh native</code>.
+            </p>
+            <div style="margin-top:auto;">
+              <a class="btn btn-secondary" href="https://github.com/semico/thingdeck#option-2-install-on-existing-nocturne-or-bridgething-non-destructive" target="_blank" rel="noopener noreferrer">Read Overlay Guide ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section" style="padding-top:24px;">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker">FAQ</span>
+          <h2>Frequently asked questions.</h2>
+        </div>
+        <div class="faq-wrap">
+          <details class="faq" open>
+            <summary>Does Thing Deck open any network ports on my Mac?</summary>
+            <p>No. Thing Deck uses a strict zero-listening-port architecture on macOS. All web servers, config files, and plugins live on the Car Thing, while <code>ThingDeck.app</code> initiates outbound connections over USB or Bluetooth RFCOMM.</p>
+          </details>
+          <details class="faq">
+            <summary>Can I flash Thing Deck directly from my browser?</summary>
+            <p>Yes. Download <code>thingdeck-image-superbird-flashthing.zip</code>, enter Maskrom mode (hold top buttons 1 + 4 while plugging in USB), and flash directly in Chrome or Edge using <a href="https://terbium.app/" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">terbium.app</a>.</p>
+          </details>
+          <details class="faq">
+            <summary>Does it work wirelessly over Bluetooth?</summary>
+            <p>Yes. Pair your Car Thing with macOS Bluetooth and <code>ThingDeck.app</code> will automatically fall back to Bluetooth RFCOMM channel 4 whenever USB is disconnected.</p>
+          </details>
+          <details class="faq">
+            <summary>Can I switch back to Nocturne or BridgeThing later?</summary>
+            <p>Yes. With the non-destructive overlay installer, run <code>./switch-mode.sh native</code> anytime. With standalone Thing Deck OS, you can re-flash any Superbird image anytime via Maskrom mode.</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
-    <div class="container">
-      <div class="title-block">
-        <div class="tb-cell">
-          <span class="tb-label">title</span>
-          <span class="tb-val">thing deck</span>
-        </div>
-        <div class="tb-cell">
-          <span class="tb-label">rev</span>
-          <span class="tb-val">v0.2.0</span>
-        </div>
-        <div class="tb-cell">
-          <span class="tb-label">license</span>
-          <span class="tb-val">MIT open source</span>
-        </div>
-        <div class="tb-cell">
-          <span class="tb-label">repository</span>
-          <span class="tb-val"><a href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer">semico/thingdeck</a></span>
-        </div>
-        <div class="tb-cell">
-          <span class="tb-label">notes</span>
-          <span class="tb-val">not affiliated with spotify</span>
-        </div>
+    <div class="container footer-inner">
+      <div><strong>Thing Deck</strong> v0.2.0 · MIT Open Source · Not affiliated with Spotify.</div>
+      <div class="footer-links">
+        <a href="https://github.com/semico/thingdeck" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/semico/thingdeck/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://terbium.app/" target="_blank" rel="noopener noreferrer">terbium.app</a>
+        <a href="https://github.com/semico/thingdeck/issues" target="_blank" rel="noopener noreferrer">Issues</a>
       </div>
     </div>
   </footer>
@@ -555,14 +492,14 @@
   <script>
     (function () {
       const slides = Array.from(document.querySelectorAll("[data-slide]"));
-      const pills = Array.from(document.querySelectorAll(".screen-pill"));
+      const btns = Array.from(document.querySelectorAll(".sw-btn"));
       let idx = 0;
       let timer = null;
 
       function show(n) {
         idx = n % slides.length;
         slides.forEach((s, i) => s.classList.toggle("active", i === idx));
-        pills.forEach((p, i) => p.classList.toggle("active", i === idx));
+        btns.forEach((b, i) => b.classList.toggle("active", i === idx));
       }
 
       function startAuto() {
@@ -571,9 +508,9 @@
         timer = setInterval(() => show(idx + 1), 4500);
       }
 
-      pills.forEach((p) => {
-        p.addEventListener("click", () => {
-          show(Number(p.dataset.target || 0));
+      btns.forEach((b) => {
+        b.addEventListener("click", () => {
+          show(Number(b.dataset.target || 0));
           startAuto();
         });
       });
