@@ -1,0 +1,50 @@
+{
+  "id": "world-clock",
+  "name": "世界时钟",
+  "version": "1.0.0",
+  "author": "Thing Deck",
+  "description": "同屏展示多个城市的实时时间与昼夜状态",
+  "icon": "🌍",
+  "color": "#0f766e",
+  "defaultColSpan": 2,
+  "defaultRowSpan": 1,
+  "entry": "widget.js",
+  "fields": [
+    {
+      "key": "city1Label",
+      "label": "城市 1 名称",
+      "type": "text",
+      "default": "旧金山"
+    },
+    {
+      "key": "city1Tz",
+      "label": "城市 1 时区 (IANA)",
+      "type": "text",
+      "default": "America/Los_Angeles"
+    },
+    {
+      "key": "city2Label",
+      "label": "城市 2 名称",
+      "type": "text",
+      "default": "东京"
+    },
+    {
+      "key": "city2Tz",
+      "label": "城市 2 时区 (IANA)",
+      "type": "text",
+      "default": "Asia/Tokyo"
+    },
+    {
+      "key": "city3Label",
+      "label": "城市 3 名称（留空不显示）",
+      "type": "text",
+      "default": "伦敦"
+    },
+    {
+      "key": "city3Tz",
+      "label": "城市 3 时区 (IANA)",
+      "type": "text",
+      "default": "Europe/London"
+    }
+  ]
+}

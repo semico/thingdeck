@@ -1,0 +1,642 @@
+import Cocoa
+import WebKit
+import ApplicationServices
+
+struct IncomingConfigSettings: Decodable {
+    let weatherCity: String?
+}
+
+struct IncomingConfigWrap: Decodable {
+    let settings: IncomingConfigSettings?
+}
+
+struct IncomingAgentMsg: Decodable {
+    let type: String
+    let action: ActionPayload?
+    let label: String?
+    let source: String?
+    let config: IncomingConfigWrap?
+    let reqId: String?
+    let kind: String?
+    let command: String?
+    let url: String?
+    let method: String?
+    let headers: [String: String]?
+    let body: String?
+}
+
+final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate {
+    private var statusItem: NSStatusItem!
+    private var statusMenuItem: NSMenuItem!
+    private var statsMenuItem: NSMenuItem!
+    private var appMenuItem: NSMenuItem!
+    private var autostartMenuItem: NSMenuItem!
+    private var studioWindow: NSWindow?
+    private var studioWebView: WKWebView?
+
+    private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "bridgething.local:7700", "nocturne.local:7700"]
+    private var endpointIdx = 0
+    private var connectedHost: String?
+    private var wsTask: URLSessionWebSocketTask?
+    private var session: URLSession!
+    private var usbConnected = false
+
+    private let bt = BluetoothTransport(channelID: 4)
+    private let monitor = SystemMonitor()
+    private let feeds = MacDataFeeds()
+    private var weatherCity = ""
+
+    private var reconnectTimer: Timer?
+    private var pingTimer: Timer?
+    private var statsTimer: Timer?
+    private var mediaTimer: Timer?
+    private var weatherTimer: Timer?
+    private var calendarTimer: Timer?
+    private var usbFailCount = 0
+
+    private let launchAgentPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/com.thingdeck.macos.plist")
+
+    private var activeTransport: String {
+        if usbConnected { return "usb" }
+        if bt.isConnected { return "bluetooth" }
+        return "offline"
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: OperationQueue.main)
+        setupMenuBar()
+        setupBluetooth()
+        observeFrontmostApp()
+        connectUSB()
+
+        pingTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
+            guard let self, self.activeTransport != "offline" else { return }
+            self.sendJSON(["type": "ping"])
+        }
+
+        statsTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let s = self.monitor.sample()
+            let batText = s.batteryPct >= 0 ? " · 电量 \(s.batteryPct)%" : ""
+            self.statsMenuItem.title = String(format: "CPU %.0f%% · 内存 %.1fG%@", s.cpu, s.memUsedGb, batText)
+            if self.activeTransport != "offline" {
+                self.sendJSON([
+                    "type": "system_stats",
+                    "stats": [
+                        "cpu": round(s.cpu * 10) / 10,
+                        "memPct": round(s.memPct * 10) / 10,
+                        "memUsedGb": round(s.memUsedGb * 10) / 10,
+                        "memTotalGb": round(s.memTotalGb * 10) / 10,
+                        "netUpKbps": round(s.netUpKbps * 10) / 10,
+                        "netDownKbps": round(s.netDownKbps * 10) / 10,
+                        "batteryPct": s.batteryPct,
+                        "batteryCharging": s.batteryCharging,
+                    ],
+                ])
+            }
+        }
+
+        mediaTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            guard let self, self.activeTransport != "offline" else { return }
+            self.feeds.fetchNowPlaying { info in
+                if let info {
+                    self.sendJSON(["type": "now_playing", "nowPlaying": info])
+                } else {
+                    self.sendJSON(["type": "now_playing"])
+                }
+            }
+        }
+
+        weatherTimer = Timer.scheduledTimer(withTimeInterval: 900.0, repeats: true) { [weak self] _ in
+            self?.refreshWeather()
+        }
+
+        calendarTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            self?.refreshCalendar()
+        }
+    }
+
+    private func refreshWeather() {
+        guard activeTransport != "offline" else { return }
+        feeds.fetchWeather(city: weatherCity) { [weak self] info in
+            if let info {
+                self?.sendJSON(["type": "weather", "weather": info])
+            }
+        }
+    }
+
+    private func refreshCalendar() {
+        guard activeTransport != "offline" else { return }
+        feeds.fetchNextCalendarEvent { [weak self] ev in
+            if let ev {
+                self?.sendJSON(["type": "next_event", "nextEvent": ev])
+            } else {
+                self?.sendJSON(["type": "next_event"])
+            }
+        }
+    }
+
+    private func setupBluetooth() {
+        bt.onConnected = { [weak self] _ in
+            guard let self else { return }
+            self.updateStatusIcon()
+            self.pushInitialData()
+        }
+        bt.onDisconnected = { [weak self] in
+            self?.updateStatusIcon()
+        }
+        bt.onMessage = { [weak self] line in
+            self?.handleIncoming(line)
+        }
+    }
+
+    private func pushInitialData() {
+        if let appName = NSWorkspace.shared.frontmostApplication?.localizedName {
+            self.appMenuItem.title = "前台应用: \(appName)"
+            self.sendJSON(["type": "frontmost_app", "frontmostApp": appName])
+        }
+        self.refreshWeather()
+        self.refreshCalendar()
+    }
+
+    private func setupMenuBar() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        updateStatusIcon()
+
+        let menu = NSMenu()
+
+        statusMenuItem = NSMenuItem(title: "正在搜索 Thing Deck...", action: nil, keyEquivalent: "")
+        statusMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+
+        statsMenuItem = NSMenuItem(title: "CPU --% · 内存 -- GB", action: nil, keyEquivalent: "")
+        statsMenuItem.isEnabled = false
+        menu.addItem(statsMenuItem)
+
+        appMenuItem = NSMenuItem(title: "前台应用: -", action: nil, keyEquivalent: "")
+        appMenuItem.isEnabled = false
+        menu.addItem(appMenuItem)
+
+        menu.addItem(.separator())
+
+        let studioItem = NSMenuItem(title: "打开 Thing Deck 配置台...", action: #selector(openStudioWindow), keyEquivalent: ",")
+        studioItem.target = self
+        menu.addItem(studioItem)
+
+        let browserItem = NSMenuItem(title: "在浏览器中打开配置台", action: #selector(openStudioInBrowser), keyEquivalent: "")
+        browserItem.target = self
+        menu.addItem(browserItem)
+
+        menu.addItem(.separator())
+
+        autostartMenuItem = NSMenuItem(title: "开机自动启动 Thing Deck", action: #selector(toggleAutostart), keyEquivalent: "")
+        autostartMenuItem.target = self
+        autostartMenuItem.state = FileManager.default.fileExists(atPath: launchAgentPath) ? .on : .off
+        menu.addItem(autostartMenuItem)
+
+        let btItem = NSMenuItem(title: "通过蓝牙无线连接 Thing Deck", action: #selector(connectBluetoothNow), keyEquivalent: "b")
+        btItem.target = self
+        menu.addItem(btItem)
+
+        let axItem = NSMenuItem(title: "检查辅助功能权限（快捷键/粘贴必需）", action: #selector(checkAccessibility), keyEquivalent: "")
+        axItem.target = self
+        menu.addItem(axItem)
+
+        let reconnectItem = NSMenuItem(title: "立即重新连接", action: #selector(manualReconnect), keyEquivalent: "r")
+        reconnectItem.target = self
+        menu.addItem(reconnectItem)
+
+        menu.addItem(.separator())
+
+        let aboutItem = NSMenuItem(title: "关于 Thing Deck...", action: #selector(showAboutDialog), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
+
+        let updateItem = NSMenuItem(title: "检查更新...", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "退出 Thing Deck", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    @objc private func toggleAutostart() {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: launchAgentPath) {
+            try? fm.removeItem(atPath: launchAgentPath)
+            autostartMenuItem.state = .off
+        } else {
+            let dir = (launchAgentPath as NSString).deletingLastPathComponent
+            try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let appExec = Bundle.main.executablePath ?? "/Applications/ThingDeck.app/Contents/MacOS/ThingDeck"
+            let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+                <key>Label</key>
+                <string>com.thingdeck.macos</string>
+                <key>ProgramArguments</key>
+                <array>
+                    <string>\(appExec)</string>
+                </array>
+                <key>RunAtLoad</key>
+                <true/>
+                <key>KeepAlive</key>
+                <false/>
+            </dict>
+            </plist>
+            """
+            try? plist.write(toFile: launchAgentPath, atomically: true, encoding: .utf8)
+            autostartMenuItem.state = .on
+        }
+    }
+
+    private func updateStatusIcon() {
+        guard let btn = statusItem.button else { return }
+        let mode = activeTransport
+        let symbol = mode == "offline" ? "dial.medium" : "dial.medium.fill"
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "Thing Deck") {
+            img.isTemplate = true
+            btn.image = img
+            btn.title = mode == "bluetooth" ? " BT" : (mode == "offline" ? " ○" : "")
+        } else {
+            btn.title = mode == "offline" ? "🎛️○" : "🎛️"
+        }
+        switch mode {
+        case "usb":
+            statusMenuItem?.title = "● 已连接 Thing Deck (USB · \(connectedHost ?? ""))"
+        case "bluetooth":
+            statusMenuItem?.title = "● 已连接 Thing Deck (蓝牙无线 · \(bt.deviceName))"
+        default:
+            statusMenuItem?.title = "○ 等待连接 Thing Deck (USB / 蓝牙)..."
+        }
+    }
+
+    private func observeFrontmostApp() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let name = app.localizedName else { return }
+            self.appMenuItem.title = "前台应用: \(name)"
+            if self.activeTransport != "offline" {
+                self.sendJSON(["type": "frontmost_app", "frontmostApp": name])
+            }
+        }
+    }
+
+    private func connectUSB() {
+        reconnectTimer?.invalidate()
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        usbConnected = false
+        updateStatusIcon()
+
+        let host = endpoints[endpointIdx % endpoints.count]
+        endpointIdx += 1
+        guard let url = URL(string: "ws://\(host)/ws/agent") else { return }
+
+        connectedHost = host
+        let task = session.webSocketTask(with: url)
+        wsTask = task
+        task.resume()
+        receiveLoop(for: task)
+    }
+
+    private func scheduleReconnect() {
+        reconnectTimer?.invalidate()
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.usbFailCount += 1
+            if !self.usbConnected && !self.bt.isConnected && self.usbFailCount >= 2 {
+                _ = self.bt.connectToPairedCarThing()
+            }
+            self.connectUSB()
+        }
+    }
+
+    private func receiveLoop(for task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let message):
+                if case .string(let text) = message {
+                    self.handleIncoming(text)
+                }
+                self.receiveLoop(for: task)
+            case .failure:
+                DispatchQueue.main.async {
+                    if self.wsTask === task {
+                        self.usbConnected = false
+                        self.updateStatusIcon()
+                        self.scheduleReconnect()
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleIncoming(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let msg = try? JSONDecoder().decode(IncomingAgentMsg.self, from: data) else { return }
+
+        if (msg.type == "hello" || msg.type == "config_updated"), let newCity = msg.config?.settings?.weatherCity {
+            if newCity != weatherCity {
+                weatherCity = newCity
+                refreshWeather()
+            }
+        }
+
+        if msg.type == "execute", let action = msg.action {
+            let label = msg.label ?? ""
+            ActionExecutor.shared.execute(action, sourceKey: msg.source ?? label) { [weak self] res in
+                var payload: [String: Any] = [
+                    "type": "result",
+                    "ok": res.ok,
+                    "label": label,
+                    "message": res.message,
+                ]
+                if let vol = res.volume { payload["volume"] = vol }
+                if let muted = res.muted { payload["muted"] = muted }
+                DispatchQueue.main.async {
+                    self?.sendJSON(payload)
+                }
+            }
+            return
+        }
+
+        if msg.type == "rpc_request", let reqId = msg.reqId {
+            handleRPCRequest(reqId: reqId, msg: msg)
+        }
+    }
+
+    private func handleRPCRequest(reqId: String, msg: IncomingAgentMsg) {
+        let kind = msg.kind ?? "shell"
+        if kind == "http" {
+            guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: urlStr) else {
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "无效的 URL"])
+                return
+            }
+            var req = URLRequest(url: url, timeoutInterval: 10.0)
+            req.httpMethod = (msg.method ?? "GET").uppercased()
+            req.setValue("ThingDeck/1.0", forHTTPHeaderField: "User-Agent")
+            if let hdrs = msg.headers {
+                for (k, v) in hdrs { req.setValue(v, forHTTPHeaderField: k) }
+            }
+            if let body = msg.body, !body.isEmpty, req.httpMethod != "GET" {
+                req.httpBody = body.data(using: .utf8)
+            }
+            URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+                let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if let err = err {
+                    DispatchQueue.main.async {
+                        self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "status": status, "error": err.localizedDescription])
+                    }
+                    return
+                }
+                let raw = data.flatMap { String(data: $0.prefix(65536), encoding: .utf8) } ?? ""
+                let ok = (200..<300).contains(status)
+                DispatchQueue.main.async {
+                    self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": ok, "status": status, "output": raw, "error": ok ? "" : "HTTP \(status)"])
+                }
+            }.resume()
+            return
+        }
+
+        // Default: kind == "shell"
+        let cmd = (msg.command ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else {
+            sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "命令为空"])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            proc.arguments = ["-lc", cmd]
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+            do {
+                try proc.run()
+                let timer = DispatchSource.makeTimerSource(queue: .global())
+                timer.schedule(deadline: .now() + 9.5)
+                timer.setEventHandler {
+                    if proc.isRunning { proc.terminate() }
+                }
+                timer.resume()
+                proc.waitUntilExit()
+                timer.cancel()
+
+                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                let outStr = (String(data: outData.prefix(65536), encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let errStr = (String(data: errData.prefix(8192), encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let ok = proc.terminationStatus == 0
+                DispatchQueue.main.async {
+                    self?.sendJSON([
+                        "type": "rpc_response",
+                        "reqId": reqId,
+                        "ok": ok,
+                        "output": outStr,
+                        "error": ok ? "" : (errStr.isEmpty ? "exit \(proc.terminationStatus)" : errStr),
+                    ])
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": error.localizedDescription])
+                }
+            }
+        }
+    }
+
+    private func sendJSON(_ dict: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let str = String(data: data, encoding: .utf8) else { return }
+        if usbConnected {
+            wsTask?.send(.string(str)) { _ in }
+        } else if bt.isConnected {
+            bt.sendLine(str)
+        }
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        DispatchQueue.main.async {
+            self.usbConnected = true
+            self.usbFailCount = 0
+            if self.bt.isConnected {
+                self.bt.disconnect()
+            }
+            self.updateStatusIcon()
+            self.pushInitialData()
+        }
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        DispatchQueue.main.async {
+            self.usbConnected = false
+            self.updateStatusIcon()
+            self.scheduleReconnect()
+        }
+    }
+
+    @objc private func connectBluetoothNow() {
+        let ok = bt.connectToPairedCarThing()
+        if !ok {
+            let alert = NSAlert()
+            alert.messageText = "未找到已配对的 Car Thing"
+            alert.informativeText = "请先在 macOS 系统蓝牙设置中配对 Car Thing，然后再试。"
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
+    @objc private func openStudioWindow() {
+        let host = connectedHost ?? endpoints[0]
+        guard let url = URL(string: "http://\(host)/studio") else { return }
+
+        if studioWindow == nil {
+            let win = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            win.title = "Thing Deck Studio"
+            win.center()
+            win.setFrameAutosaveName("ThingDeckStudioWindow")
+            win.isReleasedWhenClosed = false
+            win.appearance = NSAppearance(named: .darkAqua)
+
+            let webCfg = WKWebViewConfiguration()
+            let webView = WKWebView(frame: win.contentView!.bounds, configuration: webCfg)
+            webView.uiDelegate = self
+            webView.autoresizingMask = [.width, .height]
+            win.contentView?.addSubview(webView)
+
+            studioWindow = win
+            studioWebView = webView
+        }
+
+        studioWebView?.load(URLRequest(url: url))
+        NSApp.activate(ignoringOtherApps: true)
+        studioWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        if let win = studioWindow {
+            panel.beginSheetModal(for: win) { response in
+                completionHandler(response == .OK ? panel.urls : nil)
+            }
+        } else {
+            let response = panel.runModal()
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
+    }
+
+    @objc private func openStudioInBrowser() {
+        let host = connectedHost ?? endpoints[0]
+        if let url = URL(string: "http://\(host)/studio") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func checkAccessibility() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let trusted = AXIsProcessTrustedWithOptions(opts)
+        let alert = NSAlert()
+        alert.messageText = trusted ? "辅助功能权限已授权" : "需要授予辅助功能权限"
+        alert.informativeText = trusted
+            ? "Thing Deck 已拥有模拟快捷键和自动粘贴预制文本的权限。"
+            : "请在「系统设置 → 隐私与安全性 → 辅助功能」中勾选 ThingDeck，以便触发快捷键和预制文本输入。"
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func manualReconnect() {
+        usbFailCount = 0
+        connectUSB()
+    }
+
+    @objc private func showAboutDialog() {
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let alert = NSAlert()
+        alert.messageText = "Thing Deck v\(ver)"
+        alert.informativeText = "把 Spotify Car Thing 变成开源 Stream Deck 与 Bento 桌面仪表盘。\n\n• Mac 端零监听端口（USB / 蓝牙出站连接）\n• 自由 Bento 网格 + 实时插件系统\n• MIT Open Source License"
+        if let iconPath = Bundle.main.path(forResource: "AppIcon", ofType: "icns"),
+           let img = NSImage(contentsOfFile: iconPath) {
+            alert.icon = img
+        }
+        alert.addButton(withTitle: "确定")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func checkForUpdates() {
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        guard let url = URL(string: "https://api.github.com/repos/semico/thingdeck/releases/latest") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.setValue("ThingDeck/\(ver)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            var latestTag = ""
+            var htmlURL = "https://github.com/semico/thingdeck/releases"
+            if code == 200, let data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                latestTag = (json["tag_name"] as? String) ?? ""
+                if let u = json["html_url"] as? String { htmlURL = u }
+            }
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                let cleanLatest = latestTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                if !cleanLatest.isEmpty && cleanLatest != ver {
+                    alert.messageText = "发现新版本 \(latestTag)"
+                    alert.informativeText = "当前版本为 v\(ver)，是否打开下载页面？"
+                    alert.addButton(withTitle: "前往下载")
+                    alert.addButton(withTitle: "稍后")
+                    NSApp.activate(ignoringOtherApps: true)
+                    if alert.runModal() == .alertFirstButtonReturn, let u = URL(string: htmlURL) {
+                        NSWorkspace.shared.open(u)
+                    }
+                } else {
+                    alert.messageText = "Thing Deck v\(ver)"
+                    alert.informativeText = code == 200
+                        ? "当前已是最新版本。"
+                        : "当前运行版本 v\(ver)（暂未发布远程 Release 或网络不可达）。"
+                    alert.addButton(withTitle: "确定")
+                    NSApp.activate(ignoringOtherApps: true)
+                    alert.runModal()
+                }
+            }
+        }.resume()
+    }
+
+    @objc private func quitApp() {
+        bt.disconnect()
+        NSApp.terminate(nil)
+    }
+}
+
+let app = NSApplication.shared
+let delegate = CarDockAppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

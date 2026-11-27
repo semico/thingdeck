@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>ThingDeck</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.thingdeck.macos</string>
+    <key>CFBundleName</key>
+    <string>ThingDeck</string>
+    <key>CFBundleDisplayName</key>
+    <string>Thing Deck</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.2.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Thing Deck 使用蓝牙无线连接 Spotify Car Thing 以同步按键事件与系统状态。</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Thing Deck 读取即将开始的日程以在 Car Thing 屏幕上显示会议倒计时。</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Thing Deck 读取即将开始的日程以在 Car Thing 屏幕上显示会议倒计时。</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
+</dict>
+</plist>

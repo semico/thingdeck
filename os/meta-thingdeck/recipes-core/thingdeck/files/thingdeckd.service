@@ -1,0 +1,12 @@
+[Unit]
+Description=Thing Deck Stream Deck daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/thingdeckd --listen 0.0.0.0:7700 --web /usr/share/thingdeck/web --config /var/lib/thingdeck/config.json --bt-channel 4
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

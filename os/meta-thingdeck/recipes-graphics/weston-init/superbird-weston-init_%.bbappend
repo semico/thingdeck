@@ -1,0 +1,3 @@
+FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
+
+SRC_URI += "file://${SUPERBIRD_WESTON_SPLASH_IMAGE}"

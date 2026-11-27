@@ -1,0 +1,22 @@
+# Thing Deck OS (Yocto) build recipes
+export KAS_CONTAINER_ENGINE := env_var_or_default('KAS_CONTAINER_ENGINE', 'docker')
+
+build_vol := if os() == "macos" { "thingdeck-yocto" } else { "" }
+repo_root := parent_directory(justfile_directory())
+macos_args := if os() == "macos" { "-e KAS_DOCKER_ROOTLESS=1 -e KAS_BUILD_DIR=/build/build -v " + build_vol + ":/build" } else { "" }
+
+# Prepare macOS Docker named volume (one-time)
+[macos]
+macos-setup:
+  docker volume inspect {{build_vol}} >/dev/null 2>&1 || docker volume create {{build_vol}}
+  @echo "Docker volume '{{build_vol}}' ready."
+
+# Build Thing Deck standalone flashthing image (prebuilds daemon + web first)
+build:
+  cd {{repo_root}}/daemon && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o {{repo_root}}/dist/thingdeckd-arm64 .
+  cd {{repo_root}}/web && bun run build
+  kas-container --runtime-args "{{macos_args}} -v {{repo_root}}:/thingdeck:ro" build kas/thingdeck.yml
+
+# Flash built image to Car Thing in burn mode (hold buttons 1 + 4 while plugging in)
+flash:
+  flashthing-cli build/tmp/deploy/images/superbird/thingdeck-image-superbird-flashthing.zip

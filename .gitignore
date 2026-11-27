@@ -1,0 +1,10 @@
+dist/
+web/node_modules/
+web/dist/
+os/build/
+os/sources/
+os/meta-thingdeck/recipes-core/thingdeck/files/thingdeckd
+os/meta-thingdeck/recipes-core/thingdeck/files/web/
+os/meta-thingdeck/recipes-core/thingdeck/files/plugins/
+**/.DS_Store
+*.log
