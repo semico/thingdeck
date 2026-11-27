@@ -445,22 +445,44 @@
           <div class="channel-row">
             <div class="channel-info">
               <h3>Standalone Thing Deck OS <span class="brand-badge">recommended</span></h3>
-              <p>Complete flashable Yocto image (349 MB) + native macOS companion app.</p>
+              <p>Complete flashable Yocto image (349 MB) + native macOS companion app. Flash right in Chrome/Edge via WebUSB.</p>
             </div>
-            <a class="btn btn-primary" href="https://github.com/semico/thingdeck/releases/latest" target="_blank" rel="noopener noreferrer">
-              Download v0.2.0 Assets
-            </a>
+            <div class="btn-row" style="margin-bottom:0;">
+              <a class="btn btn-primary" href="https://terbium.app/" target="_blank" rel="noopener noreferrer">
+                Flash in Browser (terbium.app) ↗
+              </a>
+              <a class="btn btn-secondary" href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip">
+                Download Firmware (.zip)
+              </a>
+            </div>
           </div>
 
-          <div class="card" style="margin: 16px 0 24px;">
-            <div class="card-kicker">FLASH IN 60 SECONDS</div>
-            <h3>1. Put Car Thing in Maskrom Mode &amp; Flash</h3>
-            <p>Unplug USB, hold top buttons <strong>1 + 4</strong>, and plug USB back in (screen stays black). Then flash with <code>flashthing-cli</code>:</p>
-            <div class="code-block">
-              <button class="copy-btn" type="button" data-copy="flashthing-cli thingdeck-image-superbird-flashthing.zip">copy</button>
-              <code><span class="prompt">$ </span>flashthing-cli thingdeck-image-superbird-flashthing.zip</code>
+          <div class="grid-2" style="margin: 16px 0 24px;">
+            <div class="card">
+              <div class="card-kicker">OPTION A / WEBUSB IN BROWSER (EASIEST)</div>
+              <h3>Flash with terbium.app</h3>
+              <p style="margin-bottom:10px;">No terminal or CLI install needed — works in Chrome, Edge, Arc, or Brave:</p>
+              <ol style="margin:0 0 14px;padding-left:18px;color:var(--text-muted);font-size:13.5px;display:flex;flex-direction:column;gap:6px;">
+                <li>Download <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/thingdeck-image-superbird-flashthing.zip" style="color:var(--accent);text-decoration:underline;">thingdeck-image-superbird-flashthing.zip</a> and <a href="https://github.com/semico/thingdeck/releases/download/v0.2.0/ThingDeck-v0.2.0-macos.zip" style="color:var(--accent);text-decoration:underline;">ThingDeck-v0.2.0-macos.zip</a>.</li>
+                <li>Unplug Car Thing, hold top buttons <strong>1 + 4</strong>, and plug USB directly into your Mac (screen stays black = Maskrom mode).</li>
+                <li>Open <a href="https://terbium.app/" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">terbium.app</a>, choose the downloaded firmware <code>.zip</code>, select your Car Thing via WebUSB, and click Flash (~60s).</li>
+                <li>Unplug &amp; replug USB to boot Thing Deck OS, then launch <code>ThingDeck.app</code>.</li>
+              </ol>
+              <a class="btn btn-primary" href="https://terbium.app/" target="_blank" rel="noopener noreferrer" style="padding:8px 14px;font-size:12px;">
+                Launch terbium.app ↗
+              </a>
             </div>
-            <p style="margin-top:12px;">Unplug and replug USB to boot into Thing Deck OS. Unzip <code>ThingDeck-v0.2.0-macos.zip</code>, drag <code>ThingDeck.app</code> to <code>/Applications</code>, and launch it.</p>
+
+            <div class="card">
+              <div class="card-kicker">OPTION B / COMMAND LINE</div>
+              <h3>Flash with flashthing-cli</h3>
+              <p>Prefer the terminal? Put your Car Thing in Maskrom mode (hold top buttons <strong>1 + 4</strong> while plugging in USB) and flash directly:</p>
+              <div class="code-block">
+                <button class="copy-btn" type="button" data-copy="flashthing-cli thingdeck-image-superbird-flashthing.zip">copy</button>
+                <code><span class="prompt">$ </span>flashthing-cli thingdeck-image-superbird-flashthing.zip</code>
+              </div>
+              <p style="margin-top:12px;">Unplug and replug USB to boot into Thing Deck OS. Unzip <code>ThingDeck-v0.2.0-macos.zip</code>, drag <code>ThingDeck.app</code> to <code>/Applications</code>, and launch it.</p>
+            </div>
           </div>
 
           <div class="channel-row">
