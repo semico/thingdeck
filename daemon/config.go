@@ -24,6 +24,7 @@ type Action struct {
 	PageID     string      `json:"pageId,omitempty"`
 	Title      string      `json:"title,omitempty"`
 	Body       string      `json:"body,omitempty"`
+	Locale     string      `json:"locale,omitempty"`
 	Steps      []MacroStep `json:"steps,omitempty"`
 }
 

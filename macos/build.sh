@@ -21,9 +21,11 @@ fi
   -framework IOBluetooth \
   -framework IOKit \
   -framework EventKit \
+  -framework Speech \
   "$ROOT/SystemMonitor.swift" \
   "$ROOT/MacDataFeeds.swift" \
   "$ROOT/BluetoothTransport.swift" \
+  "$ROOT/VoiceRecognizer.swift" \
   "$ROOT/ActionExecutor.swift" \
   "$ROOT/main.swift" \
   -o "$APP_DIR/Contents/MacOS/ThingDeck"

@@ -6,6 +6,7 @@ export type ActionType =
   | "open_app"
   | "open_path"
   | "paste_text"
+  | "voice_input"
   | "shell"
   | "applescript"
   | "shortcut"
@@ -88,6 +89,7 @@ export interface Action {
   pageId?: string;
   title?: string;
   body?: string;
+  locale?: string;
   steps?: MacroStep[];
 }
 
@@ -485,6 +487,16 @@ export const ACTION_PRESETS: ActionPreset[] = [
     icon: "✍️",
     color: "#7c3aed",
     defaultAction: { type: "paste_text", text: "收到，马上处理！", pressEnter: false },
+  },
+  {
+    id: "act-voice",
+    category: "键盘与文本",
+    type: "voice_input",
+    title: "语音输入 (4麦)",
+    desc: "用 Car Thing 麦克风说话，Mac 离线转文字输入",
+    icon: "🎙️",
+    color: "#e11d48",
+    defaultAction: { type: "voice_input", locale: "zh-CN", pressEnter: false },
   },
 
   // 3. 系统与应用

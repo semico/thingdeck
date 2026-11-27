@@ -28,6 +28,8 @@
     <string>Thing Deck 读取即将开始的日程以在 Car Thing 屏幕上显示会议倒计时。</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Thing Deck 读取即将开始的日程以在 Car Thing 屏幕上显示会议倒计时。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Thing Deck 使用离线语音识别将 Car Thing 麦克风录音转为文字并输入到 Mac。</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

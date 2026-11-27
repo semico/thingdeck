@@ -23,6 +23,9 @@ struct IncomingAgentMsg: Decodable {
     let method: String?
     let headers: [String: String]?
     let body: String?
+    let audioB64: String?
+    let locale: String?
+    let pressEnter: Bool?
 }
 
 final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate {
@@ -380,6 +383,31 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
 
     private func handleRPCRequest(reqId: String, msg: IncomingAgentMsg) {
         let kind = msg.kind ?? "shell"
+        if kind == "voice_transcribe" {
+            guard let b64 = msg.audioB64, let wavData = Data(base64Encoded: b64) else {
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "音频数据无效"])
+                return
+            }
+            let locale = msg.locale ?? "zh-CN"
+            let pressEnter = msg.pressEnter ?? false
+            VoiceRecognizer.shared.transcribe(wavData: wavData, localeIdentifier: locale) { [weak self] result in
+                switch result {
+                case .success(let text):
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let executor = ActionExecutor()
+                        _ = executor.runPasteText(text, pressEnter: pressEnter)
+                        DispatchQueue.main.async {
+                            self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "output": text])
+                        }
+                    }
+                case .failure(let err):
+                    DispatchQueue.main.async {
+                        self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": err.localizedDescription])
+                    }
+                }
+            }
+            return
+        }
         if kind == "http" {
             guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
                   let url = URL(string: urlStr) else {

@@ -4,7 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/thingdeckd --listen 0.0.0.0:7700 --web /usr/share/thingdeck/web --config /var/lib/thingdeck/config.json --bt-channel 4
+# Prefer user-updatable daemon / web bundle on writable /var (rootfs is read-only squashfs)
+ExecStart=/bin/sh -c 'BIN=/usr/bin/thingdeckd; WEB=/usr/share/thingdeck/web; [ -x /var/lib/thingdeck/bin/thingdeckd ] && BIN=/var/lib/thingdeck/bin/thingdeckd; [ -f /var/lib/thingdeck/web/index.html ] && WEB=/var/lib/thingdeck/web; exec "$BIN" --listen 0.0.0.0:7700 --web "$WEB" --config /var/lib/thingdeck/config.json --plugins /var/lib/thingdeck/plugins --bt-channel 4'
 Restart=always
 RestartSec=2
 

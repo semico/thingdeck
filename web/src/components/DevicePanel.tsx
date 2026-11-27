@@ -70,6 +70,15 @@ export const DevicePanel: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
   const [pomodoros, setPomodoros] = useState<Record<string, PomodoroState>>({});
   const [plugins, setPlugins] = useState<Record<string, PluginManifest>>({});
+  const [voiceState, setVoiceState] = useState<{
+    state: "idle" | "recording" | "transcribing" | "done" | "error";
+    level?: number;
+    elapsedMs?: number;
+    text?: string;
+    error?: string;
+    locale?: string;
+  }>({ state: "idle" });
+  const voiceHideTimerRef = useRef<number | null>(null);
 
   const loadPlugins = useCallback(() => {
     fetch("/api/plugins")
@@ -157,6 +166,25 @@ export const DevicePanel: React.FC = () => {
             setNextEvent(msg.nextEvent || null);
           } else if (msg.type === "plugins_updated") {
             loadPlugins();
+          } else if (msg.type === "voice_state") {
+            if (voiceHideTimerRef.current) {
+              window.clearTimeout(voiceHideTimerRef.current);
+              voiceHideTimerRef.current = null;
+            }
+            const nextState = msg.state || "idle";
+            setVoiceState({
+              state: nextState,
+              level: typeof msg.level === "number" ? msg.level : 0,
+              elapsedMs: typeof msg.elapsedMs === "number" ? msg.elapsedMs : 0,
+              text: msg.text || "",
+              error: msg.error || "",
+              locale: msg.locale || "zh-CN",
+            });
+            if (nextState === "done" || nextState === "error") {
+              voiceHideTimerRef.current = window.setTimeout(() => {
+                setVoiceState({ state: "idle" });
+              }, 2600);
+            }
           } else if (msg.type === "hud") {
             showHud({
               ok: msg.ok !== false,
@@ -1296,6 +1324,144 @@ export const DevicePanel: React.FC = () => {
         )}
       </div>
       </div>
+
+      {voiceState.state !== "idle" && (
+        <div
+          onClick={() => {
+            if (voiceState.state === "recording") {
+              fetch("/api/voice/stop", { method: "POST" }).catch(() => {});
+            } else if (voiceState.state === "done" || voiceState.state === "error") {
+              setVoiceState({ state: "idle" });
+            }
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 90,
+            background: "rgba(6, 9, 15, 0.78)",
+            backdropFilter: "blur(10px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              width: 440,
+              maxWidth: "85%",
+              borderRadius: 22,
+              background: "linear-gradient(155deg, rgba(24, 31, 46, 0.96), rgba(12, 16, 26, 0.98))",
+              border: `1.5px solid ${voiceState.state === "recording" ? "rgba(244, 63, 94, 0.7)" : voiceState.state === "done" ? "rgba(52, 211, 153, 0.65)" : voiceState.state === "error" ? "rgba(248, 113, 113, 0.65)" : "rgba(56, 189, 248, 0.65)"}`,
+              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.72)",
+              padding: "22px 24px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 14,
+              textAlign: "center",
+              position: "relative",
+            }}
+          >
+            {voiceState.state === "recording" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fetch("/api/voice/cancel", { method: "POST" }).catch(() => {});
+                }}
+                style={{
+                  position: "absolute",
+                  top: 12,
+                  right: 14,
+                  background: "rgba(255,255,255,0.1)",
+                  border: "none",
+                  color: "#cbd5e1",
+                  borderRadius: 999,
+                  width: 30,
+                  height: 30,
+                  fontSize: 15,
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: "50%",
+                  background:
+                    voiceState.state === "recording"
+                      ? "#f43f5e"
+                      : voiceState.state === "transcribing"
+                        ? "#38bdf8"
+                        : voiceState.state === "done"
+                          ? "#34d399"
+                          : "#f87171",
+                  boxShadow:
+                    voiceState.state === "recording" ? "0 0 14px #f43f5e" : "none",
+                }}
+              />
+              <span style={{ fontSize: 18, fontWeight: 700, color: "#fff" }}>
+                {voiceState.state === "recording"
+                  ? `正在聆听 · ${((voiceState.elapsedMs || 0) / 1000).toFixed(1)}s`
+                  : voiceState.state === "transcribing"
+                    ? "正在离线识别..."
+                    : voiceState.state === "done"
+                      ? "已输入到 Mac"
+                      : "语音输入失败"}
+              </span>
+            </div>
+
+            {voiceState.state === "recording" && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 48 }}>
+                  {[0.45, 0.72, 0.95, 0.82, 1.0, 0.85, 0.92, 0.68, 0.42].map((w, i) => {
+                    const lv = Math.max(8, Math.min(100, (voiceState.level || 0) * w + 10));
+                    return (
+                      <div
+                        key={i}
+                        style={{
+                          width: 7,
+                          height: `${Math.round((lv / 100) * 44)}px`,
+                          borderRadius: 99,
+                          background: "linear-gradient(180deg, #fb7185, #e11d48)",
+                          transition: "height 75ms ease-out",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 13, color: "#94a3b8" }}>
+                  点击屏幕或再按一次按钮结束并转文字（{voiceState.locale || "zh-CN"}）
+                </div>
+              </>
+            )}
+
+            {voiceState.state === "transcribing" && (
+              <div style={{ fontSize: 14, color: "#94a3b8" }}>
+                正在通过 Mac 语音识别转为文字并自动上屏...
+              </div>
+            )}
+
+            {voiceState.state === "done" && (
+              <div style={{ fontSize: 16, fontWeight: 600, color: "#e2e8f0", lineHeight: 1.45, maxHeight: 90, overflow: "hidden" }}>
+                “{voiceState.text}”
+              </div>
+            )}
+
+            {voiceState.state === "error" && (
+              <div style={{ fontSize: 13, color: "#fca5a5" }}>
+                {voiceState.error || "识别失败"}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {hud && (
         <div className="hud-overlay">

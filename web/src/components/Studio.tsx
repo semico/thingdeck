@@ -444,6 +444,31 @@ const ActionFields: React.FC<{
         </div>
       )}
 
+      {action.type === "voice_input" && (
+        <>
+          <div className="field">
+            <label>识别语言（Car Thing 4 麦阵列 → Mac 离线语音转文字）</label>
+            <select
+              value={action.locale || "zh-CN"}
+              onChange={(e) => onChange({ ...action, locale: e.target.value })}
+            >
+              <option value="zh-CN">中文（普通话 · zh-CN）</option>
+              <option value="en-US">English (US · en-US)</option>
+              <option value="zh-TW">中文（繁體 · zh-TW）</option>
+              <option value="ja-JP">日本語 (ja-JP)</option>
+            </select>
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#cbd5e1", marginBottom: 8 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(action.pressEnter)}
+              onChange={(e) => onChange({ ...action, pressEnter: e.target.checked })}
+            />
+            识别并粘贴后自动按回车发送
+          </label>
+        </>
+      )}
+
       {action.type === "paste_text" && (
         <>
           <div className="field">

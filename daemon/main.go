@@ -117,6 +117,7 @@ type Hub struct {
 	rpcMu         sync.Mutex
 	rpcSeq        uint64
 	pendingRPC    map[string]chan RPCResult
+	voice         *VoiceManager
 }
 
 func matchSmartCategory(appName string) string {
@@ -151,13 +152,15 @@ func matchSmartCategory(appName string) string {
 }
 
 func NewHub(store *ConfigStore) *Hub {
-	return &Hub{
+	h := &Hub{
 		devices:    make(map[*WSConn]struct{}),
 		agents:     make(map[AgentConn]struct{}),
 		store:      store,
 		volume:     -1,
 		pendingRPC: make(map[string]chan RPCResult),
 	}
+	h.voice = NewVoiceManager(h)
+	return h
 }
 
 func (h *Hub) callAgentRPC(payload map[string]any, timeout time.Duration) RPCResult {
@@ -349,6 +352,8 @@ func (h *Hub) handleAction(action Action, label string, source string) (bool, st
 	switch action.Type {
 	case "", "none":
 		return true, ""
+	case "voice_input":
+		return h.voice.Toggle(action.Locale, action.PressEnter)
 	case "switch_page":
 		if action.PageID == "__smart__" {
 			h.mu.Lock()
@@ -780,6 +785,7 @@ func main() {
 	})
 
 	registerPluginRoutes(mux, hub, *pluginsDir)
+	registerVoiceRoutes(mux, hub.voice)
 
 	fs := http.FileServer(http.Dir(*webDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

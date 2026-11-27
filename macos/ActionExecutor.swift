@@ -294,7 +294,7 @@ final class ActionExecutor {
         return ExecutionResult(ok: true, message: keys.joined(separator: "+").uppercased(), volume: nil, muted: nil)
     }
 
-    private func runPasteText(_ text: String, pressEnter: Bool) -> ExecutionResult {
+    func runPasteText(_ text: String, pressEnter: Bool) -> ExecutionResult {
         let pb = NSPasteboard.general
         let previous = pb.string(forType: .string)
 
