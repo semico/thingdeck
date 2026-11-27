@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://semico.github.io/thingdeck/sitemap.xml
+Sitemap: https://thingdeck.win/sitemap.xml
