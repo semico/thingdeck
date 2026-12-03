@@ -8,3 +8,11 @@ os/meta-thingdeck/recipes-core/thingdeck/files/web/
 os/meta-thingdeck/recipes-core/thingdeck/files/plugins/
 **/.DS_Store
 *.log
+.wrangler/
+.dev.vars
+.env
+.env.*
+*.pem
+*.key
+
+/.wrangler

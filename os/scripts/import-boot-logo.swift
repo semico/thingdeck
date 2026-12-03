@@ -1,8 +1,11 @@
 import Cocoa
 import CoreGraphics
 
-let srcPath = "/Users/yubohu/.gemini/antigravity/brain/d303ae67-8562-447c-b9f7-c8318ac8f3a9/.user_uploaded/media_1795779153513_2d428928.png"
-let root = "/Users/yubohu/Projects/agy/carthing/thingdeck/os/meta-thingdeck"
+guard CommandLine.arguments.count > 1 else {
+    fatalError("Usage: swift import-boot-logo.swift <source-image-path> [meta-thingdeck-dir]")
+}
+let srcPath = CommandLine.arguments[1]
+let root = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "../meta-thingdeck"
 let pngPath = "\(root)/recipes-graphics/weston-init/files/thingdeck-splash.png"
 let bmpPath = "\(root)/recipes-bsp/superbird-logo/files/thingdeck-bootup.bmp"
 

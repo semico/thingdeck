@@ -1,7 +1,7 @@
 import Cocoa
 import CoreGraphics
 
-let root = "/Users/yubohu/Projects/agy/carthing/thingdeck/os/meta-thingdeck"
+let root = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../meta-thingdeck"
 let pngPath = "\(root)/recipes-graphics/weston-init/files/thingdeck-splash.png"
 let bmpPath = "\(root)/recipes-bsp/superbird-logo/files/thingdeck-bootup.bmp"
 
