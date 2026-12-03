@@ -37,6 +37,15 @@
 
   <link rel="stylesheet" href="./styles.css" />
 
+  <!-- Google Analytics 4 -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-W0LLLDPPL7"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-W0LLLDPPL7');
+  </script>
+
   <!-- Structured Data: SoftwareApplication + FAQPage -->
   <script type="application/ld+json">
   {
@@ -508,10 +517,18 @@
         timer = setInterval(() => show(idx + 1), 4500);
       }
 
+      function track(eventName, params) {
+        if (typeof window.gtag === "function") {
+          window.gtag("event", eventName, params || {});
+        }
+      }
+
       btns.forEach((b) => {
         b.addEventListener("click", () => {
-          show(Number(b.dataset.target || 0));
+          const target = Number(b.dataset.target || 0);
+          show(target);
           startAuto();
+          track("preview_switch", { screen: (b.textContent || "").trim(), index: target });
         });
       });
       startAuto();
@@ -519,12 +536,36 @@
       document.querySelectorAll(".copy-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const text = btn.getAttribute("data-copy") || "";
+          track("copy_cli_command", { command: text });
           navigator.clipboard.writeText(text).then(() => {
             const orig = btn.textContent;
             btn.textContent = "copied";
             setTimeout(() => { btn.textContent = orig; }, 1600);
           });
         });
+      });
+
+      document.querySelectorAll("details.faq").forEach((el) => {
+        el.addEventListener("toggle", () => {
+          if (el.open) {
+            const q = (el.querySelector("summary")?.textContent || "").trim();
+            track("faq_expand", { question: q });
+          }
+        });
+      });
+
+      document.addEventListener("click", (e) => {
+        const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+        if (!a) return;
+        const href = a.getAttribute("href") || "";
+        const label = (a.textContent || "").trim();
+        if (href.includes("terbium.app")) {
+          track("cta_flash_terbium", { link_text: label, link_url: href });
+        } else if (href.endsWith(".zip") || href.includes("/releases")) {
+          track("download_asset", { link_text: label, link_url: href });
+        } else if (href.includes("github.com/semico/thingdeck")) {
+          track("outbound_github", { link_text: label, link_url: href });
+        }
       });
     })();
   </script>
