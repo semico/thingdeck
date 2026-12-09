@@ -64,6 +64,13 @@ export const DevicePanel: React.FC = () => {
   const [nowPlaying, setNowPlaying] = useState<NowPlayingInfo | null>(null);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [nextEvent, setNextEvent] = useState<CalendarEventInfo | null>(null);
+  const [timezone, setTimezone] = useState<string>(() => {
+    try {
+      return localStorage.getItem("thingdeck.tz") || "";
+    } catch {
+      return "";
+    }
+  });
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [hud, setHud] = useState<HudEvent | null>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
@@ -172,6 +179,10 @@ export const DevicePanel: React.FC = () => {
             if (msg.nowPlaying !== undefined) setNowPlaying(msg.nowPlaying || null);
             if (msg.weather) setWeather(msg.weather);
             if (msg.nextEvent !== undefined) setNextEvent(msg.nextEvent || null);
+            if (typeof msg.timezone === "string" && msg.timezone) {
+              setTimezone(msg.timezone);
+              try { localStorage.setItem("thingdeck.tz", msg.timezone); } catch {}
+            }
           } else if (msg.type === "config_updated") {
             setConfig(msg.config);
           } else if (msg.type === "status") {
@@ -181,6 +192,11 @@ export const DevicePanel: React.FC = () => {
             if (typeof msg.smartCategory === "string") setSmartCategory(msg.smartCategory);
             if (typeof msg.inSmartPage === "boolean") setInSmartPage(msg.inSmartPage);
             if (msg.stats) setStats(msg.stats);
+            if (typeof msg.timezone === "string" && msg.timezone) {
+              setTimezone(msg.timezone);
+              try { localStorage.setItem("thingdeck.tz", msg.timezone); } catch {}
+              setNow(new Date());
+            }
           } else if (msg.type === "system_stats" && msg.stats) {
             setStats(msg.stats);
             setCpuHistory((h) => [...h.slice(-23), msg.stats.cpu ?? 0]);
@@ -437,9 +453,10 @@ export const DevicePanel: React.FC = () => {
   const themeClass = `theme-${config.settings.theme || "midnight"}`;
   const radiusClass = `radius-${config.settings.tileRadius || "rounded"}`;
 
-  const clockHM = now.toLocaleTimeString(meta.dateLocale, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const tzOpt = timezone ? { timeZone: timezone } : {};
+  const clockHM = now.toLocaleTimeString(meta.dateLocale, { hour: "2-digit", minute: "2-digit", hour12: false, ...tzOpt });
   const clockSec = String(now.getSeconds()).padStart(2, "0");
-  const dateStr = now.toLocaleDateString(meta.dateLocale, { month: "long", day: "numeric", weekday: "short" });
+  const dateStr = now.toLocaleDateString(meta.dateLocale, { month: "long", day: "numeric", weekday: "short", ...tzOpt });
 
   return (
     <div
@@ -1109,6 +1126,7 @@ export const DevicePanel: React.FC = () => {
                   hour: "2-digit",
                   minute: "2-digit",
                   hour12: false,
+                  ...tzOpt,
                 });
               }
               return (

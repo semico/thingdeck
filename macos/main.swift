@@ -125,7 +125,13 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         }
 
         calendarTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
-            self?.refreshCalendar()
+            guard let self, self.activeTransport != "offline" else { return }
+            self.sendJSON([
+                "type": "sync_time",
+                "unixSec": Int(Date().timeIntervalSince1970),
+                "timezone": TimeZone.current.identifier,
+            ])
+            self.refreshCalendar()
         }
     }
 
@@ -164,6 +170,11 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     private func pushInitialData() {
+        self.sendJSON([
+            "type": "sync_time",
+            "unixSec": Int(Date().timeIntervalSince1970),
+            "timezone": TimeZone.current.identifier,
+        ])
         if let appName = NSWorkspace.shared.frontmostApplication?.localizedName {
             self.appMenuItem.title = "前台应用: \(appName)"
             self.sendJSON(["type": "frontmost_app", "frontmostApp": appName])

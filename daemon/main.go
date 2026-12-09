@@ -85,6 +85,8 @@ type WireMessage struct {
 	Path         string             `json:"path,omitempty"`
 	ContentType  string             `json:"contentType,omitempty"`
 	BodyB64      string             `json:"bodyB64,omitempty"`
+	UnixSec      int64              `json:"unixSec,omitempty"`
+	Timezone     string             `json:"timezone,omitempty"`
 }
 
 type AgentConn interface {
@@ -120,6 +122,7 @@ type Hub struct {
 	nowPlaying    *NowPlayingInfo
 	weather       *WeatherInfo
 	nextEvent     *CalendarEventInfo
+	timezone      string
 	store         *ConfigStore
 	rpcMu         sync.Mutex
 	rpcSeq        uint64
@@ -233,6 +236,7 @@ func (h *Hub) statusSnapshot() map[string]any {
 		"nowPlaying":    h.nowPlaying,
 		"weather":       h.weather,
 		"nextEvent":     h.nextEvent,
+		"timezone":      h.timezone,
 	}
 }
 
@@ -616,6 +620,16 @@ func (h *Hub) handleAgentMessage(agent AgentConn, data []byte) {
 			"volume":  msg.Volume,
 			"muted":   msg.Muted,
 		})
+	case "sync_time":
+		if msg.UnixSec > 0 {
+			syncSystemClock(msg.UnixSec)
+		}
+		if msg.Timezone != "" {
+			h.mu.Lock()
+			h.timezone = msg.Timezone
+			h.mu.Unlock()
+		}
+		h.broadcastStatus()
 	case "http_proxy":
 		if msg.ReqID != "" && h.httpHandler != nil {
 			go func(m WireMessage) {
