@@ -29,6 +29,9 @@ struct IncomingAgentMsg: Decodable {
     let status: Int?
     let contentType: String?
     let bodyB64: String?
+    let cacheId: String?
+    let chunkIndex: Int?
+    let compress: Bool?
 }
 
 final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -43,6 +46,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var studioSchemeHandler: StudioSchemeHandler?
     private var httpProxySeq: UInt64 = 0
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
+    private var otaCache: [String: Data] = [:]
+    private let otaChunkSize = 131072 // 128 KB per chunk (~175 KB base64)
 
     private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "10.42.1.42:7700", "bridgething.local:7700", "nocturne.local:7700"]
     private var endpointIdx = 0
@@ -449,6 +454,71 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             }
             return
         }
+        if kind == "ota_prepare" {
+            guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: urlStr) else {
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "无效的下载 URL"])
+                return
+            }
+            let wantGzip = msg.compress ?? false
+            var req = URLRequest(url: url, timeoutInterval: 75.0)
+            req.httpMethod = "GET"
+            req.setValue("ThingDeck-OTA/0.3.0", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+                guard let self else { return }
+                let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if let err = err {
+                    DispatchQueue.main.async {
+                        self.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "status": status, "error": err.localizedDescription])
+                    }
+                    return
+                }
+                guard (200..<300).contains(status), let rawData = data, !rawData.isEmpty else {
+                    DispatchQueue.main.async {
+                        self.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "status": status, "error": "GitHub 下载失败 (HTTP \(status))"])
+                    }
+                    return
+                }
+                var payload = rawData
+                if wantGzip, let gz = self.gzipCompress(rawData) {
+                    payload = gz
+                }
+                let cid = UUID().uuidString
+                let chunkSize = self.otaChunkSize
+                let chunks = (payload.count + chunkSize - 1) / chunkSize
+                let meta: [String: Any] = [
+                    "cacheId": cid,
+                    "totalBytes": payload.count,
+                    "rawBytes": rawData.count,
+                    "chunks": chunks,
+                ]
+                let metaStr = (try? JSONSerialization.data(withJSONObject: meta)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                DispatchQueue.main.async {
+                    self.otaCache[cid] = payload
+                    self.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": 200, "output": metaStr])
+                }
+            }.resume()
+            return
+        }
+        if kind == "ota_chunk" {
+            guard let cid = msg.cacheId, let idx = msg.chunkIndex, let payload = otaCache[cid] else {
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "OTA 缓存已失效"])
+                return
+            }
+            let start = idx * otaChunkSize
+            guard start < payload.count else {
+                otaCache.removeValue(forKey: cid)
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "分片索引越界"])
+                return
+            }
+            let end = min(start + otaChunkSize, payload.count)
+            let chunk = payload.subdata(in: start..<end)
+            if end >= payload.count {
+                otaCache.removeValue(forKey: cid)
+            }
+            sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": 200, "output": chunk.base64EncodedString()])
+            return
+        }
         if kind == "http_b64" {
             guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
                   let url = URL(string: urlStr) else {
@@ -556,6 +626,28 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                 }
             }
         }
+    }
+
+    private func gzipCompress(_ data: Data) -> Data? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
+        proc.arguments = ["-6", "-c"]
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        proc.standardInput = inPipe
+        proc.standardOutput = outPipe
+        do {
+            try proc.run()
+        } catch {
+            return nil
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            inPipe.fileHandleForWriting.write(data)
+            try? inPipe.fileHandleForWriting.close()
+        }
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return proc.terminationStatus == 0 && !outData.isEmpty ? outData : nil
     }
 
     private func sendJSON(_ dict: [String: Any]) {

@@ -37,6 +37,87 @@ func (h *Hub) setOTAProgress(p OTAProgress) {
 	})
 }
 
+func downloadViaChunks(hub *Hub, tag, stage, label, url string, compress bool, startPct, endPct int) ([]byte, error) {
+	hub.setOTAProgress(OTAProgress{
+		Active:  true,
+		Stage:   stage,
+		Pct:     startPct,
+		Tag:     tag,
+		Message: fmt.Sprintf("正在通过 Mac 从 GitHub 下载%s...", label),
+	})
+
+	prepRes := hub.callAgentRPC(map[string]any{
+		"kind":     "ota_prepare",
+		"url":      url,
+		"compress": compress,
+	}, 80*time.Second)
+	if !prepRes.OK || prepRes.Output == "" {
+		return nil, fmt.Errorf("准备%s失败: %s", label, prepRes.Error)
+	}
+
+	var meta struct {
+		CacheID    string `json:"cacheId"`
+		TotalBytes int    `json:"totalBytes"`
+		RawBytes   int    `json:"rawBytes"`
+		Chunks     int    `json:"chunks"`
+	}
+	if err := json.Unmarshal([]byte(prepRes.Output), &meta); err != nil || meta.CacheID == "" || meta.Chunks <= 0 {
+		return nil, fmt.Errorf("解析%s元数据失败", label)
+	}
+
+	var out bytes.Buffer
+	out.Grow(meta.TotalBytes)
+	totalMB := float64(meta.TotalBytes) / (1024 * 1024)
+
+	for i := 0; i < meta.Chunks; i++ {
+		chunkRes := hub.callAgentRPC(map[string]any{
+			"kind":       "ota_chunk",
+			"cacheId":    meta.CacheID,
+			"chunkIndex": i,
+		}, 35*time.Second)
+		if !chunkRes.OK || chunkRes.Output == "" {
+			return nil, fmt.Errorf("传输%s分片 %d/%d 失败: %s", label, i+1, meta.Chunks, chunkRes.Error)
+		}
+		chunkBytes, err := base64.StdEncoding.DecodeString(chunkRes.Output)
+		if err != nil {
+			return nil, fmt.Errorf("解码%s分片失败: %v", label, err)
+		}
+		out.Write(chunkBytes)
+
+		pct := startPct + int(float64(i+1)/float64(meta.Chunks)*float64(endPct-startPct))
+		recvMB := float64(out.Len()) / (1024 * 1024)
+		hub.setOTAProgress(OTAProgress{
+			Active:  true,
+			Stage:   stage,
+			Pct:     pct,
+			Tag:     tag,
+			Message: fmt.Sprintf("正在传输%s到设备 (%.2f / %.2f MB · %d/%d)...", label, recvMB, totalMB, i+1, meta.Chunks),
+		})
+	}
+
+	raw := out.Bytes()
+	if compress {
+		hub.setOTAProgress(OTAProgress{
+			Active:  true,
+			Stage:   stage,
+			Pct:     endPct,
+			Tag:     tag,
+			Message: fmt.Sprintf("正在解压并校验%s...", label),
+		})
+		gz, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("解压%s失败: %v", label, err)
+		}
+		defer gz.Close()
+		plain, err := io.ReadAll(io.LimitReader(gz, 24*1024*1024))
+		if err != nil {
+			return nil, fmt.Errorf("读取解压后的%s失败: %v", label, err)
+		}
+		return plain, nil
+	}
+	return raw, nil
+}
+
 func registerOTARoutes(mux *http.ServeMux, hub *Hub) {
 	mux.HandleFunc("/api/ota/update", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -70,42 +151,28 @@ func registerOTARoutes(mux *http.ServeMux, hub *Hub) {
 		binURL := fmt.Sprintf("https://github.com/semico/thingdeck/releases/download/%s/thingdeckd-arm64", tag)
 		webURL := fmt.Sprintf("https://github.com/semico/thingdeck/releases/download/%s/thingdeck-web.tar.gz", tag)
 
-		log.Printf("[ota] requesting %s from Mac agent...", tag)
+		log.Printf("[ota] starting chunked OTA for %s...", tag)
 
-		// 1. Download web bundle
-		hub.setOTAProgress(OTAProgress{Active: true, Stage: "downloading_web", Pct: 12, Tag: tag, Message: "正在下载前端界面包..."})
-		webRes := hub.callAgentRPC(map[string]any{
-			"kind": "http_b64",
-			"url":  webURL,
-		}, 45*time.Second)
-		if !webRes.OK || webRes.Output == "" {
-			fail("下载前端包失败: " + webRes.Error)
-			return
-		}
-		webBytes, err := base64.StdEncoding.DecodeString(webRes.Output)
+		// 1. Download web bundle (already .tar.gz) -> 5%..22%
+		webBytes, err := downloadViaChunks(hub, tag, "downloading_web", "前端界面包", webURL, false, 5, 22)
 		if err != nil {
-			fail("前端包解码失败: " + err.Error())
+			fail(err.Error())
 			return
 		}
 
-		// 2. Download daemon binary
-		hub.setOTAProgress(OTAProgress{Active: true, Stage: "downloading_bin", Pct: 35, Tag: tag, Message: "正在下载核心服务程序 (6.8 MB)..."})
-		binRes := hub.callAgentRPC(map[string]any{
-			"kind": "http_b64",
-			"url":  binURL,
-		}, 150*time.Second)
-		if !binRes.OK || binRes.Output == "" {
-			fail("下载守护进程失败: " + binRes.Error)
+		// 2. Download daemon binary (gzip-compressed on Mac -> ~2.5 MB) -> 24%..84%
+		binBytes, err := downloadViaChunks(hub, tag, "downloading_bin", "核心服务程序", binURL, true, 24, 84)
+		if err != nil {
+			fail(err.Error())
 			return
 		}
-		binBytes, err := base64.StdEncoding.DecodeString(binRes.Output)
-		if err != nil || len(binBytes) < 1024*1024 {
+		if len(binBytes) < 1024*1024 {
 			fail("守护进程二进制校验失败")
 			return
 		}
 
-		// 3. Extract web bundle
-		hub.setOTAProgress(OTAProgress{Active: true, Stage: "installing_web", Pct: 75, Tag: tag, Message: "正在校验并写入前端资源..."})
+		// 3. Extract web bundle -> 88%
+		hub.setOTAProgress(OTAProgress{Active: true, Stage: "installing_web", Pct: 88, Tag: tag, Message: "正在写入并替换前端界面文件..."})
 		webNew := "/var/lib/thingdeck/web.new"
 		webDir := "/var/lib/thingdeck/web"
 		_ = os.RemoveAll(webNew)
@@ -123,8 +190,8 @@ func registerOTARoutes(mux *http.ServeMux, hub *Hub) {
 		}
 		_ = os.RemoveAll(webDir + ".old")
 
-		// 4. Write new daemon binary
-		hub.setOTAProgress(OTAProgress{Active: true, Stage: "installing_bin", Pct: 90, Tag: tag, Message: "正在写入核心服务程序..."})
+		// 4. Write new daemon binary -> 94%
+		hub.setOTAProgress(OTAProgress{Active: true, Stage: "installing_bin", Pct: 94, Tag: tag, Message: "正在写入并替换核心服务程序..."})
 		binDir := "/var/lib/thingdeck/bin"
 		if err := os.MkdirAll(binDir, 0o755); err != nil {
 			fail(err.Error())
@@ -141,7 +208,7 @@ func registerOTARoutes(mux *http.ServeMux, hub *Hub) {
 			return
 		}
 
-		hub.setOTAProgress(OTAProgress{Active: true, Stage: "restarting", Pct: 100, Tag: tag, Message: "更新完成，正在重启服务..."})
+		hub.setOTAProgress(OTAProgress{Active: true, Stage: "restarting", Pct: 100, Tag: tag, Message: "更新完成，正在重启设备服务..."})
 		log.Printf("[ota] updated to %s (%d bytes bin, %d bytes web); restarting...", tag, len(binBytes), len(webBytes))
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok":      true,

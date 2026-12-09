@@ -675,25 +675,21 @@ export const Studio: React.FC = () => {
 
   const runOTAUpdate = async (tag: string) => {
     setUpdatingOTA(true);
-    setOtaOverlay({ pct: 8, message: "正在连接设备并启动热更新...", tag });
+    setOtaOverlay({ pct: 3, message: "正在通知设备启动热更新...", tag });
     const pollId = window.setInterval(() => {
       fetch("/api/status")
         .then((r) => r.json())
         .then((d: { ota?: { active?: boolean; pct?: number; message?: string } }) => {
-          if (d?.ota?.active) {
+          if (d?.ota?.active && typeof d.ota.pct === "number") {
             setOtaOverlay({
-              pct: typeof d.ota.pct === "number" ? d.ota.pct : 25,
+              pct: d.ota.pct,
               message: d.ota.message || "正在更新...",
               tag,
             });
-          } else {
-            setOtaOverlay((prev) =>
-              prev && prev.pct < 85 ? { ...prev, pct: Math.min(85, prev.pct + 3) } : prev,
-            );
           }
         })
         .catch(() => {});
-    }, 900);
+    }, 650);
     try {
       const r = await fetch("/api/ota/update", {
         method: "POST",
