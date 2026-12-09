@@ -1,7 +1,7 @@
 {
   "$schema": "https://terbium.app/schemas/manifest/v1.json",
   "manifest_version": 1,
-  "updated_at": "2026-11-28T00:48:00Z",
+  "updated_at": "2026-12-09T14:15:00Z",
   "project": {
     "id": "thingdeck",
     "name": "Thing Deck",
@@ -20,16 +20,32 @@
   "channels": {
     "stable": {
       "name": "Stable",
-      "description": "Standalone Thing Deck OS image with thingdeckd v0.2.0, Chromium Kiosk, CJK/Emoji fonts, and starter plugins.",
+      "description": "Standalone Thing Deck OS image with Voice Input, on-device Bluetooth Manager, 1-click OTA updates, Chromium Kiosk, and starter plugins.",
       "stability": "stable",
       "default": true,
-      "latest": "0.2.0",
+      "latest": "0.3.0",
       "releases": [
+        "0.3.0",
         "0.2.0"
       ]
     }
   },
   "releases": {
+    "0.3.0": {
+      "version": "0.3.0",
+      "channel": "stable",
+      "released_at": "2026-12-09T14:15:00Z",
+      "summary": "4-mic Voice Input, on-device Bluetooth pairing manager, and 1-click OTA hot-updates.",
+      "changelog": "## Thing Deck v0.3.0\n\n- Push-to-Talk Voice Input via Car Thing 4-mic array + offline macOS speech recognition\n- On-device touchscreen Bluetooth pairing & device manager + persistent auto-pair agent\n- Writable /var OTA support for 5-second 1-click updates from Studio\n",
+      "changelog_url": "https://github.com/semico/thingdeck/releases/tag/v0.3.0",
+      "yanked": null,
+      "deprecated": false,
+      "download": {
+        "url": "https://thingdeck.win/r/v0.3.0/thingdeck-image-superbird-flashthing.zip",
+        "size": 366526110,
+        "sha256": "835788672dd10f443a07db1afcc9e36de0dcc3284806e45b75ee4e2c04d44dde"
+      }
+    },
     "0.2.0": {
       "version": "0.2.0",
       "channel": "stable",
