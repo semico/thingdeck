@@ -44,7 +44,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var httpProxySeq: UInt64 = 0
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
 
-    private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "bridgething.local:7700", "nocturne.local:7700"]
+    private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "10.42.1.42:7700", "bridgething.local:7700", "nocturne.local:7700"]
     private var endpointIdx = 0
     private var connectedHost: String?
     private var wsTask: URLSessionWebSocketTask?
@@ -73,7 +73,10 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        session = URLSession(configuration: .default, delegate: self, delegateQueue: OperationQueue.main)
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 3.5
+        cfg.timeoutIntervalForResource = 30.0
+        session = URLSession(configuration: cfg, delegate: self, delegateQueue: OperationQueue.main)
         setupMenuBar()
         setupBluetooth()
         observeFrontmostApp()
@@ -333,6 +336,13 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         wsTask = task
         task.resume()
         receiveLoop(for: task)
+
+        // Watchdog: don't let dead .local DNS stall USB reconnection
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            guard let self, self.wsTask === task, !self.usbConnected else { return }
+            task.cancel(with: .goingAway, reason: nil)
+            self.scheduleReconnect()
+        }
     }
 
     private func scheduleReconnect() {
