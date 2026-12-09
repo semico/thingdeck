@@ -5,8 +5,13 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"log"
+	"net/http"
 	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -49,7 +54,223 @@ func (a *RFCOMMAgent) Close() error {
 	return a.file.Close()
 }
 
+type BTDeviceInfo struct {
+	Address   string `json:"address"`
+	Name      string `json:"name"`
+	Paired    bool   `json:"paired"`
+	Trusted   bool   `json:"trusted"`
+	Connected bool   `json:"connected"`
+}
+
+type BTStatusInfo struct {
+	Powered      bool           `json:"powered"`
+	Discoverable bool           `json:"discoverable"`
+	Pairable     bool           `json:"pairable"`
+	Alias        string         `json:"alias"`
+	Address      string         `json:"address"`
+	Devices      []BTDeviceInfo `json:"devices"`
+}
+
+func busctlSet(path, iface, prop, sig, val string) error {
+	return exec.Command("busctl", "set-property", "org.bluez", path, iface, prop, sig, val).Run()
+}
+
+func busctlGetString(path, iface, prop string) string {
+	out, err := exec.Command("busctl", "get-property", "org.bluez", path, iface, prop).Output()
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(out))
+	// Format: s "Thing Deck"
+	if idx := strings.IndexByte(s, '"'); idx >= 0 {
+		s = s[idx+1:]
+		if end := strings.LastIndexByte(s, '"'); end >= 0 {
+			return s[:end]
+		}
+	}
+	return s
+}
+
+func busctlGetBool(path, iface, prop string) bool {
+	out, err := exec.Command("busctl", "get-property", "org.bluez", path, iface, prop).Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(out), "true")
+}
+
+func addrToObjectPath(addr string) string {
+	clean := strings.ToUpper(strings.TrimSpace(addr))
+	clean = strings.ReplaceAll(clean, ":", "_")
+	clean = strings.ReplaceAll(clean, "-", "_")
+	return "/org/bluez/hci0/dev_" + clean
+}
+
+var devPathRe = regexp.MustCompile(`/org/bluez/hci0/dev_[0-9A-F_]{17}`)
+
+func listBlueZDevices() []BTDeviceInfo {
+	out, err := exec.Command("busctl", "tree", "--list", "org.bluez").Output()
+	if err != nil {
+		return []BTDeviceInfo{}
+	}
+	seen := map[string]bool{}
+	var res []BTDeviceInfo
+	for _, line := range strings.Split(string(out), "\n") {
+		p := strings.TrimSpace(line)
+		if !devPathRe.MatchString(p) || seen[p] {
+			continue
+		}
+		// Skip nested GATT service paths
+		if strings.Count(p, "/") != 4 {
+			continue
+		}
+		seen[p] = true
+		addr := busctlGetString(p, "org.bluez.Device1", "Address")
+		if addr == "" {
+			continue
+		}
+		name := busctlGetString(p, "org.bluez.Device1", "Alias")
+		if name == "" {
+			name = busctlGetString(p, "org.bluez.Device1", "Name")
+		}
+		if name == "" {
+			name = addr
+		}
+		res = append(res, BTDeviceInfo{
+			Address:   addr,
+			Name:      name,
+			Paired:    busctlGetBool(p, "org.bluez.Device1", "Paired"),
+			Trusted:   busctlGetBool(p, "org.bluez.Device1", "Trusted"),
+			Connected: busctlGetBool(p, "org.bluez.Device1", "Connected"),
+		})
+	}
+	return res
+}
+
+func getBTStatus() BTStatusInfo {
+	return BTStatusInfo{
+		Powered:      busctlGetBool("/org/bluez/hci0", "org.bluez.Adapter1", "Powered"),
+		Discoverable: busctlGetBool("/org/bluez/hci0", "org.bluez.Adapter1", "Discoverable"),
+		Pairable:     busctlGetBool("/org/bluez/hci0", "org.bluez.Adapter1", "Pairable"),
+		Alias:        busctlGetString("/org/bluez/hci0", "org.bluez.Adapter1", "Alias"),
+		Address:      busctlGetString("/org/bluez/hci0", "org.bluez.Adapter1", "Address"),
+		Devices:      listBlueZDevices(),
+	}
+}
+
+func configureBluetoothAdapter() {
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Powered", "b", "true")
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Alias", "s", "Thing Deck")
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Pairable", "b", "true")
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "PairableTimeout", "u", "0")
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Discoverable", "b", "true")
+	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "DiscoverableTimeout", "u", "0")
+
+	// Auto-trust paired devices so incoming macOS RFCOMM connections are never blocked
+	for _, dev := range listBlueZDevices() {
+		if dev.Paired && !dev.Trusted {
+			_ = busctlSet(addrToObjectPath(dev.Address), "org.bluez.Device1", "Trusted", "b", "true")
+			log.Printf("[bt] auto-trusted paired device %s (%s)", dev.Name, dev.Address)
+		}
+	}
+	log.Printf("[bt] adapter ready: alias=%q addr=%s discoverable=%v",
+		busctlGetString("/org/bluez/hci0", "org.bluez.Adapter1", "Alias"),
+		busctlGetString("/org/bluez/hci0", "org.bluez.Adapter1", "Address"),
+		busctlGetBool("/org/bluez/hci0", "org.bluez.Adapter1", "Discoverable"),
+	)
+}
+
+func registerBluetoothRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/bt/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(getBTStatus())
+	})
+
+	mux.HandleFunc("/api/bt/discoverable", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+		val := "false"
+		if req.Enabled {
+			val = "true"
+			_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Powered", "b", "true")
+			_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Pairable", "b", "true")
+			_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "DiscoverableTimeout", "u", "0")
+		}
+		err := busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Discoverable", "b", val)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": err == nil, "status": getBTStatus()})
+	})
+
+	mux.HandleFunc("/api/bt/trust", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Address string `json:"address"`
+			Trusted bool   `json:"trusted"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+		val := "false"
+		if req.Trusted {
+			val = "true"
+		}
+		err := busctlSet(addrToObjectPath(req.Address), "org.bluez.Device1", "Trusted", "b", val)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": err == nil, "status": getBTStatus()})
+	})
+
+	mux.HandleFunc("/api/bt/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Address string `json:"address"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+		err := exec.Command("busctl", "call", "org.bluez", addrToObjectPath(req.Address), "org.bluez.Device1", "Disconnect").Run()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": err == nil, "status": getBTStatus()})
+	})
+
+	mux.HandleFunc("/api/bt/forget", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Address string `json:"address"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+		err := exec.Command("busctl", "call", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "RemoveDevice", "o", addrToObjectPath(req.Address)).Run()
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": err == nil, "status": getBTStatus()})
+	})
+}
+
 func startBluetoothServer(hub *Hub, channel uint8) {
+	go func() {
+		configureBluetoothAdapter()
+		// Periodically auto-trust newly paired devices
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for range t.C {
+			for _, dev := range listBlueZDevices() {
+				if dev.Paired && !dev.Trusted {
+					_ = busctlSet(addrToObjectPath(dev.Address), "org.bluez.Device1", "Trusted", "b", "true")
+					log.Printf("[bt] auto-trusted paired device %s (%s)", dev.Name, dev.Address)
+				}
+			}
+		}
+	}()
+
 	for {
 		fd, err := syscall.Socket(afBluetooth, syscall.SOCK_STREAM, btprotoRFCOMM)
 		if err != nil {

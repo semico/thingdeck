@@ -79,6 +79,32 @@ export const DevicePanel: React.FC = () => {
     locale?: string;
   }>({ state: "idle" });
   const voiceHideTimerRef = useRef<number | null>(null);
+  const [btModalOpen, setBtModalOpen] = useState(false);
+  const [btLoading, setBtLoading] = useState(false);
+  const [btStatus, setBtStatus] = useState<{
+    powered: boolean;
+    discoverable: boolean;
+    pairable: boolean;
+    alias: string;
+    address: string;
+    devices: { address: string; name: string; paired: boolean; trusted: boolean; connected: boolean }[];
+  } | null>(null);
+
+  const loadBtStatus = useCallback(() => {
+    setBtLoading(true);
+    fetch("/api/bt/status")
+      .then((r) => r.json())
+      .then((d) => setBtStatus(d))
+      .catch(() => {})
+      .finally(() => setBtLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!btModalOpen) return;
+    loadBtStatus();
+    const id = window.setInterval(loadBtStatus, 3000);
+    return () => window.clearInterval(id);
+  }, [btModalOpen, loadBtStatus]);
 
   const loadPlugins = useCallback(() => {
     fetch("/api/plugins")
@@ -1256,7 +1282,22 @@ export const DevicePanel: React.FC = () => {
 
         {/* Bottom yellow zone: System info (left: connection + app, center: fixed-center title + dots, right: CPU/RAM + time) */}
         <div className="device-bottom-sys" style={{ height: layout.bottomBarHeight }}>
-          <div className="sys-group" style={{ maxWidth: "33%", overflow: "hidden" }}>
+          <button
+            type="button"
+            className="sys-group"
+            onClick={() => setBtModalOpen(true)}
+            style={{
+              maxWidth: "35%",
+              overflow: "hidden",
+              background: "transparent",
+              border: "none",
+              padding: "4px 6px",
+              borderRadius: 8,
+              cursor: "pointer",
+              color: "inherit",
+              font: "inherit",
+            }}
+          >
             <span
               className={`status-dot ${!agentOnline ? "offline" : transport === "bluetooth" ? "bt" : "online"}`}
               style={{ flexShrink: 0 }}
@@ -1266,7 +1307,7 @@ export const DevicePanel: React.FC = () => {
                 ? t("device.waitingMac")
                 : `${transport === "bluetooth" ? t("device.bt") : t("device.usb")}${frontmostApp ? ` · ${frontmostApp}` : ""}`}
             </span>
-          </div>
+          </button>
 
           <div className="device-center-pager">
             {showPageTitle && (
@@ -1324,6 +1365,256 @@ export const DevicePanel: React.FC = () => {
         )}
       </div>
       </div>
+
+      {btModalOpen && (
+        <div
+          onClick={() => setBtModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 95,
+            background: "rgba(5, 8, 14, 0.82)",
+            backdropFilter: "blur(10px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 18,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 610,
+              maxWidth: "94%",
+              maxHeight: "90%",
+              overflowY: "auto",
+              borderRadius: 20,
+              background: "linear-gradient(160deg, rgba(22, 29, 44, 0.98), rgba(11, 15, 24, 0.99))",
+              border: "1px solid rgba(148, 163, 184, 0.25)",
+              boxShadow: "0 24px 64px rgba(0, 0, 0, 0.78)",
+              padding: "18px 20px",
+              color: "#f1f5f9",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 20 }}>📶</span>
+                <div>
+                  <div style={{ fontSize: 16, fontWeight: 700 }}>蓝牙连接与配对管理</div>
+                  <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                    广播名：{btStatus?.alias || "Thing Deck"} · {btStatus?.address || "正在读取..."} · RFCOMM Ch 4
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={loadBtStatus}
+                  style={{
+                    background: "rgba(255,255,255,0.08)",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                    color: "#e2e8f0",
+                    borderRadius: 10,
+                    padding: "6px 12px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {btLoading ? "刷新中..." : "刷新"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBtModalOpen(false)}
+                  style={{
+                    background: "rgba(255,255,255,0.1)",
+                    border: "none",
+                    color: "#e2e8f0",
+                    borderRadius: 10,
+                    width: 34,
+                    height: 32,
+                    fontSize: 15,
+                    cursor: "pointer",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "10px 14px",
+                borderRadius: 12,
+                background: "rgba(255,255,255,0.05)",
+                border: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>可被发现 / 配对模式</div>
+                <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                  开启后在 Mac「系统设置 → 蓝牙」中搜索 “{btStatus?.alias || "Thing Deck"}” 配对
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !btStatus?.discoverable;
+                  fetch("/api/bt/discoverable", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: next }),
+                  })
+                    .then((r) => r.json())
+                    .then((d) => d.status && setBtStatus(d.status))
+                    .catch(() => {});
+                }}
+                style={{
+                  background: btStatus?.discoverable ? "#2563eb" : "rgba(148,163,184,0.22)",
+                  border: "none",
+                  color: "#fff",
+                  borderRadius: 999,
+                  padding: "7px 16px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {btStatus?.discoverable ? "已开启" : "已关闭"}
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#94a3b8" }}>
+                已配对设备 ({btStatus?.devices?.length || 0})
+              </div>
+              {(!btStatus?.devices || btStatus.devices.length === 0) ? (
+                <div style={{ fontSize: 12, color: "#64748b", padding: "12px 0", textAlign: "center" }}>
+                  暂无已配对设备，请在 Mac 蓝牙设置中搜索 “{btStatus?.alias || "Thing Deck"}”
+                </div>
+              ) : (
+                btStatus.devices.map((dev) => (
+                  <div
+                    key={dev.address}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: dev.connected ? "rgba(37, 99, 235, 0.16)" : "rgba(255,255,255,0.04)",
+                      border: `1px solid ${dev.connected ? "rgba(96, 165, 250, 0.45)" : "rgba(255,255,255,0.08)"}`,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>{dev.name}</span>
+                        {dev.connected && (
+                          <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 99, background: "#16a34a", color: "#fff" }}>
+                            已连接
+                          </span>
+                        )}
+                        {dev.trusted && (
+                          <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 99, background: "rgba(56,189,248,0.2)", color: "#7dd3fc" }}>
+                            已信任
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#94a3b8", fontFamily: "monospace" }}>{dev.address}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                      {!dev.trusted && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            fetch("/api/bt/trust", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ address: dev.address, trusted: true }),
+                            })
+                              .then((r) => r.json())
+                              .then((d) => d.status && setBtStatus(d.status))
+                          }
+                          style={{
+                            background: "#0284c7",
+                            border: "none",
+                            color: "#fff",
+                            borderRadius: 8,
+                            padding: "6px 10px",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          信任
+                        </button>
+                      )}
+                      {dev.connected && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            fetch("/api/bt/disconnect", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ address: dev.address }),
+                            })
+                              .then((r) => r.json())
+                              .then((d) => d.status && setBtStatus(d.status))
+                          }
+                          style={{
+                            background: "rgba(255,255,255,0.1)",
+                            border: "none",
+                            color: "#e2e8f0",
+                            borderRadius: 8,
+                            padding: "6px 10px",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          断开
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fetch("/api/bt/forget", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ address: dev.address }),
+                          })
+                            .then((r) => r.json())
+                            .then((d) => d.status && setBtStatus(d.status))
+                        }
+                        style={{
+                          background: "rgba(239, 68, 68, 0.2)",
+                          border: "1px solid rgba(239, 68, 68, 0.35)",
+                          color: "#fca5a5",
+                          borderRadius: 8,
+                          padding: "6px 10px",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        忽略
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {voiceState.state !== "idle" && (
         <div

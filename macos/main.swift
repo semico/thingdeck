@@ -521,8 +521,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         let ok = bt.connectToPairedCarThing()
         if !ok {
             let alert = NSAlert()
-            alert.messageText = "未找到已配对的 Car Thing"
-            alert.informativeText = "请先在 macOS 系统蓝牙设置中配对 Car Thing，然后再试。"
+            alert.messageText = "蓝牙连接失败"
+            alert.informativeText = bt.lastError.isEmpty ? "请先在 macOS 系统蓝牙设置中配对 Thing Deck，然后再试。" : bt.lastError
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }

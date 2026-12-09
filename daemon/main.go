@@ -786,6 +786,7 @@ func main() {
 
 	registerPluginRoutes(mux, hub, *pluginsDir)
 	registerVoiceRoutes(mux, hub.voice)
+	registerBluetoothRoutes(mux)
 
 	fs := http.FileServer(http.Dir(*webDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
