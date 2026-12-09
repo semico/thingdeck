@@ -657,6 +657,69 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
 
             let webCfg = WKWebViewConfiguration()
             webCfg.userContentController.add(self, name: "saveFile")
+            webCfg.userContentController.add(self, name: "btFetch")
+            let btFetchBridgeJS = """
+            (function() {
+              if (location.protocol !== 'thingdeck:') return;
+              const origFetch = window.fetch.bind(window);
+              const pending = new Map();
+              let seq = 0;
+              window.__tdBtFetchResolve = function(id, status, ct, bodyB64) {
+                const p = pending.get(id);
+                if (!p) return;
+                pending.delete(id);
+                try {
+                  const bin = atob(bodyB64 || '');
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                  p.resolve(new Response(bytes, { status: status || 200, headers: { 'Content-Type': ct || 'application/json' } }));
+                } catch (e) { p.reject(e); }
+              };
+              window.fetch = async function(input, init) {
+                const rawUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                const u = new URL(rawUrl, location.href);
+                if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/plugins/')) {
+                  return origFetch(input, init);
+                }
+                const method = (init && init.method) || (typeof input !== 'string' && input.method) || 'GET';
+                let contentType = '';
+                if (init && init.headers) {
+                  if (init.headers instanceof Headers) contentType = init.headers.get('Content-Type') || '';
+                  else if (typeof init.headers === 'object') contentType = init.headers['Content-Type'] || init.headers['content-type'] || '';
+                }
+                let bodyB64 = '';
+                if (init && init.body != null) {
+                  let bytes;
+                  if (typeof init.body === 'string') {
+                    bytes = new TextEncoder().encode(init.body);
+                  } else if (init.body instanceof ArrayBuffer) {
+                    bytes = new Uint8Array(init.body);
+                  } else if (init.body instanceof Blob) {
+                    bytes = new Uint8Array(await init.body.arrayBuffer());
+                  } else {
+                    bytes = new TextEncoder().encode(String(init.body));
+                  }
+                  let bin = '';
+                  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                  bodyB64 = btoa(bin);
+                }
+                const id = 'bf-' + (++seq);
+                return new Promise((resolve, reject) => {
+                  pending.set(id, { resolve, reject });
+                  window.webkit.messageHandlers.btFetch.postMessage({
+                    id,
+                    method,
+                    path: u.pathname + u.search,
+                    contentType,
+                    bodyB64
+                  });
+                });
+              };
+            })();
+            """
+            webCfg.userContentController.addUserScript(
+                WKUserScript(source: btFetchBridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            )
             let handler = StudioSchemeHandler { [weak self] method, path, ct, body, done in
                 self?.sendBTHTTPProxy(method: method, path: path, contentType: ct, body: body, completion: done)
             }
@@ -679,6 +742,24 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "btFetch",
+           let dict = message.body as? [String: Any],
+           let id = dict["id"] as? String,
+           let path = dict["path"] as? String {
+            let method = (dict["method"] as? String) ?? "GET"
+            let ct = (dict["contentType"] as? String) ?? ""
+            let bodyB64 = (dict["bodyB64"] as? String) ?? ""
+            let bodyData = bodyB64.isEmpty ? nil : Data(base64Encoded: bodyB64)
+            sendBTHTTPProxy(method: method, path: path, contentType: ct, body: bodyData) { [weak self] status, respCT, respData in
+                DispatchQueue.main.async {
+                    let b64 = respData.base64EncodedString()
+                    let escCT = respCT.replacingOccurrences(of: "'", with: "\\'")
+                    let js = "window.__tdBtFetchResolve && window.__tdBtFetchResolve('\(id)', \(status), '\(escCT)', '\(b64)');"
+                    self?.studioWebView?.evaluateJavaScript(js, completionHandler: nil)
+                }
+            }
+            return
+        }
         guard message.name == "saveFile",
               let dict = message.body as? [String: Any],
               let content = dict["content"] as? String else { return }

@@ -71,15 +71,22 @@ final class StudioSchemeHandler: NSObject, WKURLSchemeHandler {
             fileURL = webRoot.appendingPathComponent("index.html")
         }
 
-        guard let data = try? Data(contentsOf: fileURL) else {
+        guard var data = try? Data(contentsOf: fileURL) else {
             urlSchemeTask.didFailWithError(NSError(domain: "ThingDeckScheme", code: 404))
             return
+        }
+
+        // Strip `crossorigin` from Vite's index.html so WebKit loads ES modules cleanly on custom scheme
+        if fileURL.lastPathComponent == "index.html", let html = String(data: data, encoding: .utf8) {
+            let cleaned = html.replacingOccurrences(of: " crossorigin", with: "")
+            data = Data(cleaned.utf8)
         }
 
         let mime = mimeType(for: fileURL.pathExtension)
         let headers: [String: String] = [
             "Content-Type": mime,
             "Content-Length": "\(data.count)",
+            "Access-Control-Allow-Origin": "*",
             "Cache-Control": "no-cache",
         ]
         if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
