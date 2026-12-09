@@ -667,9 +667,33 @@ export const Studio: React.FC = () => {
   const [testingScript, setTestingScript] = useState(false);
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState("0.2.0");
+  const [appVersion, setAppVersion] = useState("0.3.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateMsg, setUpdateMsg] = useState<{ text: string; url?: string } | null>(null);
+  const [updatingOTA, setUpdatingOTA] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<{ text: string; url?: string; tag?: string } | null>(null);
+
+  const runOTAUpdate = async (tag: string) => {
+    setUpdatingOTA(true);
+    setUpdateMsg({ text: `正在通过 Mac 下载并热更新设备端到 ${tag}...（约 5–10 秒）` });
+    try {
+      const r = await fetch("/api/ota/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tag }),
+      });
+      const res = (await r.json()) as { ok?: boolean; message?: string; error?: string };
+      if (res.ok) {
+        setUpdateMsg({ text: res.message || `已更新到 ${tag}，设备端正在重启，请 3 秒后刷新页面。` });
+        window.setTimeout(() => window.location.reload(), 3200);
+      } else {
+        setUpdateMsg({ text: `热更新失败：${res.error || "未知错误"}`, tag });
+      }
+    } catch (err) {
+      setUpdateMsg({ text: `热更新异常：${String(err)}`, tag });
+    } finally {
+      setUpdatingOTA(false);
+    }
+  };
 
   const checkUpdates = async () => {
     setCheckingUpdate(true);
@@ -687,6 +711,7 @@ export const Studio: React.FC = () => {
           setUpdateMsg({
             text: t("about.newVersion", { tag: data.tag_name || latest }),
             url: data.html_url || "https://github.com/semico/thingdeck/releases",
+            tag: data.tag_name || `v${latest}`,
           });
         } else if (latest) {
           setUpdateMsg({ text: t("about.upToDate", { v: appVersion }) });
@@ -3088,6 +3113,19 @@ export const Studio: React.FC = () => {
                   </a>
                 ) : (
                   updateMsg.text
+                )}
+                {updateMsg.tag && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={updatingOTA}
+                      onClick={() => runOTAUpdate(updateMsg.tag!)}
+                      style={{ width: "100%" }}
+                    >
+                      {updatingOTA ? "正在热更新..." : `⚡ 一键热更新设备端到 ${updateMsg.tag} (OTA)`}
+                    </button>
+                  </div>
                 )}
               </div>
             )}

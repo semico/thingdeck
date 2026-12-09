@@ -136,7 +136,7 @@ func (c *WSConn) ReadMessage() ([]byte, error) {
 			length = binary.BigEndian.Uint64(ext[:])
 		}
 
-		if length > 8*1024*1024 {
+		if length > 24*1024*1024 {
 			return nil, errors.New("frame too large")
 		}
 

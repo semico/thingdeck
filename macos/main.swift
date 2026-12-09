@@ -34,6 +34,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var statsMenuItem: NSMenuItem!
     private var appMenuItem: NSMenuItem!
     private var autostartMenuItem: NSMenuItem!
+    private var updateMenuItem: NSMenuItem!
     private var studioWindow: NSWindow?
     private var studioWebView: WKWebView?
 
@@ -71,6 +72,9 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         setupBluetooth()
         observeFrontmostApp()
         connectUSB()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.checkForUpdatesSilent()
+        }
 
         pingTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
             guard let self, self.activeTransport != "offline" else { return }
@@ -215,9 +219,9 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         aboutItem.target = self
         menu.addItem(aboutItem)
 
-        let updateItem = NSMenuItem(title: "检查更新...", action: #selector(checkForUpdates), keyEquivalent: "")
-        updateItem.target = self
-        menu.addItem(updateItem)
+        updateMenuItem = NSMenuItem(title: "检查更新...", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateMenuItem.target = self
+        menu.addItem(updateMenuItem)
 
         menu.addItem(.separator())
 
@@ -406,6 +410,36 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                     }
                 }
             }
+            return
+        }
+        if kind == "http_b64" {
+            guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: urlStr) else {
+                sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "无效的下载 URL"])
+                return
+            }
+            var req = URLRequest(url: url, timeoutInterval: 60.0)
+            req.httpMethod = "GET"
+            req.setValue("ThingDeck-OTA/0.3.0", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+                let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if let err = err {
+                    DispatchQueue.main.async {
+                        self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "status": status, "error": err.localizedDescription])
+                    }
+                    return
+                }
+                guard (200..<300).contains(status), let data, data.count <= 16 * 1024 * 1024 else {
+                    DispatchQueue.main.async {
+                        self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "status": status, "error": "下载失败 (HTTP \(status))"])
+                    }
+                    return
+                }
+                let b64 = data.base64EncodedString()
+                DispatchQueue.main.async {
+                    self?.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": status, "output": b64])
+                }
+            }.resume()
             return
         }
         if kind == "http" {
@@ -616,6 +650,26 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         alert.addButton(withTitle: "确定")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    private func checkForUpdatesSilent() {
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+        guard let url = URL(string: "https://api.github.com/repos/semico/thingdeck/releases/latest") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.setValue("ThingDeck/\(ver)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self,
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let latestTag = json["tag_name"] as? String else { return }
+            let cleanLatest = latestTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            if !cleanLatest.isEmpty && cleanLatest != ver {
+                DispatchQueue.main.async {
+                    self.updateMenuItem?.title = "🔔 发现新版本 \(latestTag)（点击更新）..."
+                }
+            }
+        }.resume()
     }
 
     @objc private func checkForUpdates() {

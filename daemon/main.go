@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const AppVersion = "0.2.0"
+const AppVersion = "0.3.0"
 
 type SystemStats struct {
 	CPU             float64 `json:"cpu"`
@@ -787,6 +787,7 @@ func main() {
 	registerPluginRoutes(mux, hub, *pluginsDir)
 	registerVoiceRoutes(mux, hub.voice)
 	registerBluetoothRoutes(mux)
+	registerOTARoutes(mux, hub)
 
 	fs := http.FileServer(http.Dir(*webDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
