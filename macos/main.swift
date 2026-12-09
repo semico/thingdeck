@@ -616,7 +616,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             if let body, !body.isEmpty { payload["bodyB64"] = body.base64EncodedString() }
             self.sendJSON(payload)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15.0) { [weak self] in
+            let timeoutSec: Double = path.hasPrefix("/api/ota/") ? 180.0 : 15.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSec) { [weak self] in
                 if let cb = self?.httpProxyCallbacks.removeValue(forKey: reqId) {
                     let errData = Data("{\"ok\":false,\"error\":\"蓝牙请求超时\"}".utf8)
                     cb(504, "application/json", errData)

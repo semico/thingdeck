@@ -5,6 +5,7 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private let channelID: BluetoothRFCOMMChannelID
     private var rfcommChannel: IOBluetoothRFCOMMChannel?
     private var rxBuffer = Data()
+    private let txQueue = DispatchQueue(label: "com.thingdeck.bt.tx")
 
     var onConnected: ((String) -> Void)?
     var onDisconnected: (() -> Void)?
@@ -62,20 +63,22 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func sendLine(_ text: String) {
         guard isConnected, let ch = rfcommChannel else { return }
         let payload = Data((text + "\n").utf8)
-        let mtu = max(64, min(Int(ch.getMTU()), 512))
-        var offset = 0
-        while offset < payload.count {
-            let end = min(offset + mtu, payload.count)
-            var chunk = payload.subdata(in: offset..<end)
-            let chunkLen = chunk.count
-            let res: IOReturn = chunk.withUnsafeMutableBytes { rawBuf in
-                guard let base = rawBuf.baseAddress else { return kIOReturnError }
-                return ch.writeSync(base, length: UInt16(chunkLen))
+        txQueue.async {
+            let mtu = max(64, min(Int(ch.getMTU()), 512))
+            var offset = 0
+            while offset < payload.count {
+                let end = min(offset + mtu, payload.count)
+                var chunk = payload.subdata(in: offset..<end)
+                let chunkLen = chunk.count
+                let res: IOReturn = chunk.withUnsafeMutableBytes { rawBuf in
+                    guard let base = rawBuf.baseAddress else { return kIOReturnError }
+                    return ch.writeSync(base, length: UInt16(chunkLen))
+                }
+                if res != kIOReturnSuccess {
+                    break
+                }
+                offset = end
             }
-            if res != kIOReturnSuccess {
-                break
-            }
-            offset = end
         }
     }
 
