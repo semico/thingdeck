@@ -255,7 +255,53 @@ func registerBluetoothRoutes(mux *http.ServeMux) {
 	})
 }
 
+func runBluetoothPairingAgent() {
+	for {
+		cmd := exec.Command("bluetoothctl")
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			log.Printf("[bt] agent stdin failed: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			log.Printf("[bt] agent stdout failed: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		cmd.Stderr = cmd.Stdout
+		if err := cmd.Start(); err != nil {
+			log.Printf("[bt] agent start failed: %v", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			_, _ = io.WriteString(stdin, "agent NoInputNoOutput\n")
+			time.Sleep(300 * time.Millisecond)
+			_, _ = io.WriteString(stdin, "default-agent\n")
+			log.Printf("[bt] registered persistent NoInputNoOutput pairing agent")
+		}()
+
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			txt := scanner.Text()
+			low := strings.ToLower(txt)
+			if strings.Contains(low, "(yes/no)") || strings.Contains(low, "confirm passkey") || strings.Contains(low, "authorize service") {
+				log.Printf("[bt] auto-accepting pairing prompt: %s", txt)
+				_, _ = io.WriteString(stdin, "yes\n")
+			}
+		}
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		time.Sleep(2 * time.Second)
+	}
+}
+
 func startBluetoothServer(hub *Hub, channel uint8) {
+	go runBluetoothPairingAgent()
 	go func() {
 		configureBluetoothAdapter()
 		// Periodically auto-trust newly paired devices
