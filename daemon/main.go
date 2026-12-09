@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +81,10 @@ type WireMessage struct {
 	Status       int                `json:"status,omitempty"`
 	Output       string             `json:"output,omitempty"`
 	Error        string             `json:"error,omitempty"`
+	Method       string             `json:"method,omitempty"`
+	Path         string             `json:"path,omitempty"`
+	ContentType  string             `json:"contentType,omitempty"`
+	BodyB64      string             `json:"bodyB64,omitempty"`
 }
 
 type AgentConn interface {
@@ -118,6 +125,7 @@ type Hub struct {
 	rpcSeq        uint64
 	pendingRPC    map[string]chan RPCResult
 	voice         *VoiceManager
+	httpHandler   http.Handler
 }
 
 func matchSmartCategory(appName string) string {
@@ -608,6 +616,42 @@ func (h *Hub) handleAgentMessage(agent AgentConn, data []byte) {
 			"volume":  msg.Volume,
 			"muted":   msg.Muted,
 		})
+	case "http_proxy":
+		if msg.ReqID != "" && h.httpHandler != nil {
+			go func(m WireMessage) {
+				method := m.Method
+				if method == "" {
+					method = http.MethodGet
+				}
+				path := m.Path
+				if !strings.HasPrefix(path, "/") {
+					path = "/" + path
+				}
+				var bodyReader io.Reader
+				if m.BodyB64 != "" {
+					if rawBody, err := base64.StdEncoding.DecodeString(m.BodyB64); err == nil {
+						bodyReader = bytes.NewReader(rawBody)
+					}
+				}
+				req := httptest.NewRequest(method, "http://127.0.0.1:7700"+path, bodyReader)
+				if m.ContentType != "" {
+					req.Header.Set("Content-Type", m.ContentType)
+				}
+				rec := httptest.NewRecorder()
+				h.httpHandler.ServeHTTP(rec, req)
+				ct := rec.Header().Get("Content-Type")
+				if ct == "" {
+					ct = "application/json"
+				}
+				_ = agent.WriteJSON(map[string]any{
+					"type":        "http_proxy_response",
+					"reqId":       m.ReqID,
+					"status":      rec.Code,
+					"contentType": ct,
+					"bodyB64":     base64.StdEncoding.EncodeToString(rec.Body.Bytes()),
+				})
+			}(msg)
+		}
 	case "rpc_response":
 		if msg.ReqID != "" {
 			okVal := true
@@ -800,9 +844,12 @@ func main() {
 		http.ServeFile(w, r, filepath.Join(*webDir, "index.html"))
 	})
 
+	handler := withCORS(mux)
+	hub.httpHandler = handler
+
 	srv := &http.Server{
 		Addr:              *listenAddr,
-		Handler:           withCORS(mux),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

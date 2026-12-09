@@ -26,6 +26,9 @@ struct IncomingAgentMsg: Decodable {
     let audioB64: String?
     let locale: String?
     let pressEnter: Bool?
+    let status: Int?
+    let contentType: String?
+    let bodyB64: String?
 }
 
 final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate {
@@ -37,6 +40,9 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var updateMenuItem: NSMenuItem!
     private var studioWindow: NSWindow?
     private var studioWebView: WKWebView?
+    private var studioSchemeHandler: StudioSchemeHandler?
+    private var httpProxySeq: UInt64 = 0
+    private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
 
     private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "bridgething.local:7700", "nocturne.local:7700"]
     private var endpointIdx = 0
@@ -380,6 +386,16 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             return
         }
 
+        if msg.type == "http_proxy_response", let reqId = msg.reqId {
+            if let cb = httpProxyCallbacks.removeValue(forKey: reqId) {
+                let st = msg.status ?? 200
+                let ct = msg.contentType ?? "application/json"
+                let body = msg.bodyB64.flatMap { Data(base64Encoded: $0) } ?? Data()
+                cb(st, ct, body)
+            }
+            return
+        }
+
         if msg.type == "rpc_request", let reqId = msg.reqId {
             handleRPCRequest(reqId: reqId, msg: msg)
         }
@@ -562,9 +578,47 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         }
     }
 
+    private func sendBTHTTPProxy(
+        method: String,
+        path: String,
+        contentType: String,
+        body: Data?,
+        completion: @escaping (Int, String, Data) -> Void
+    ) {
+        DispatchQueue.main.async {
+            guard self.activeTransport != "offline" else {
+                let errData = Data("{\"ok\":false,\"error\":\"设备未连接\"}".utf8)
+                completion(503, "application/json", errData)
+                return
+            }
+            self.httpProxySeq += 1
+            let reqId = "hp-\(self.httpProxySeq)"
+            self.httpProxyCallbacks[reqId] = completion
+
+            var payload: [String: Any] = [
+                "type": "http_proxy",
+                "reqId": reqId,
+                "method": method,
+                "path": path,
+            ]
+            if !contentType.isEmpty { payload["contentType"] = contentType }
+            if let body, !body.isEmpty { payload["bodyB64"] = body.base64EncodedString() }
+            self.sendJSON(payload)
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15.0) { [weak self] in
+                if let cb = self?.httpProxyCallbacks.removeValue(forKey: reqId) {
+                    let errData = Data("{\"ok\":false,\"error\":\"蓝牙请求超时\"}".utf8)
+                    cb(504, "application/json", errData)
+                }
+            }
+        }
+    }
+
     @objc private func openStudioWindow() {
+        let useBluetoothScheme = !usbConnected && bt.isConnected
         let host = connectedHost ?? endpoints[0]
-        guard let url = URL(string: "http://\(host)/studio") else { return }
+        let urlStr = useBluetoothScheme ? "thingdeck://local/studio" : "http://\(host)/studio"
+        guard let url = URL(string: urlStr) else { return }
 
         if studioWindow == nil {
             let win = NSWindow(
@@ -580,6 +634,12 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             win.appearance = NSAppearance(named: .darkAqua)
 
             let webCfg = WKWebViewConfiguration()
+            let handler = StudioSchemeHandler { [weak self] method, path, ct, body, done in
+                self?.sendBTHTTPProxy(method: method, path: path, contentType: ct, body: body, completion: done)
+            }
+            studioSchemeHandler = handler
+            webCfg.setURLSchemeHandler(handler, forURLScheme: "thingdeck")
+
             let webView = WKWebView(frame: win.contentView!.bounds, configuration: webCfg)
             webView.uiDelegate = self
             webView.autoresizingMask = [.width, .height]
@@ -589,6 +649,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             studioWebView = webView
         }
 
+        studioWindow?.title = useBluetoothScheme ? "Thing Deck Studio (蓝牙模式)" : "Thing Deck Studio"
         studioWebView?.load(URLRequest(url: url))
         NSApp.activate(ignoringOtherApps: true)
         studioWindow?.makeKeyAndOrderFront(nil)

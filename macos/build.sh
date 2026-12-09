@@ -11,6 +11,10 @@ cp "$ROOT/Info.plist" "$APP_DIR/Contents/Info.plist"
 if [ -f "$ROOT/AppIcon.icns" ]; then
   cp "$ROOT/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
+if [ -d "$ROOT/../web/dist" ]; then
+  rm -rf "$APP_DIR/Contents/Resources/web"
+  cp -R "$ROOT/../web/dist" "$APP_DIR/Contents/Resources/web"
+fi
 
 /usr/bin/swiftc \
   -O \
@@ -25,6 +29,7 @@ fi
   "$ROOT/SystemMonitor.swift" \
   "$ROOT/MacDataFeeds.swift" \
   "$ROOT/BluetoothTransport.swift" \
+  "$ROOT/StudioSchemeHandler.swift" \
   "$ROOT/VoiceRecognizer.swift" \
   "$ROOT/ActionExecutor.swift" \
   "$ROOT/main.swift" \
