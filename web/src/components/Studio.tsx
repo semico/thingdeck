@@ -670,7 +670,7 @@ export const Studio: React.FC = () => {
   const [appVersion, setAppVersion] = useState("0.3.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatingOTA, setUpdatingOTA] = useState(false);
-  const [updateMsg, setUpdateMsg] = useState<{ text: string; url?: string; tag?: string } | null>(null);
+  const [updateMsg, setUpdateMsg] = useState<{ text: string; url?: string; tag?: string; isLatest?: boolean } | null>(null);
 
   const runOTAUpdate = async (tag: string) => {
     setUpdatingOTA(true);
@@ -714,7 +714,11 @@ export const Studio: React.FC = () => {
             tag: data.tag_name || `v${latest}`,
           });
         } else if (latest) {
-          setUpdateMsg({ text: t("about.upToDate", { v: appVersion }) });
+          setUpdateMsg({
+            text: t("about.upToDate", { v: appVersion }),
+            tag: data.tag_name || `v${latest}`,
+            isLatest: true,
+          });
         } else {
           setUpdateMsg({ text: t("about.checkFallback", { v: appVersion }) });
         }
@@ -3118,12 +3122,16 @@ export const Studio: React.FC = () => {
                   <div style={{ marginTop: 8 }}>
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className={updateMsg.isLatest ? "btn" : "btn btn-primary"}
                       disabled={updatingOTA}
                       onClick={() => runOTAUpdate(updateMsg.tag!)}
                       style={{ width: "100%" }}
                     >
-                      {updatingOTA ? "正在热更新..." : `⚡ 一键热更新设备端到 ${updateMsg.tag} (OTA)`}
+                      {updatingOTA
+                        ? "正在热更新..."
+                        : updateMsg.isLatest
+                          ? `🔄 强制重新安装 / 修复设备端 (${updateMsg.tag})`
+                          : `⚡ 一键热更新设备端到 ${updateMsg.tag} (OTA)`}
                     </button>
                   </div>
                 )}
