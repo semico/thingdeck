@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -207,6 +208,7 @@ func registerOTARoutes(mux *http.ServeMux, hub *Hub) {
 			fail("替换守护进程失败: " + err.Error())
 			return
 		}
+		syscall.Sync()
 
 		hub.setOTAProgress(OTAProgress{Active: true, Stage: "restarting", Pct: 100, Tag: tag, Message: "更新完成，正在重启设备服务..."})
 		log.Printf("[ota] updated to %s (%d bytes bin, %d bytes web); restarting...", tag, len(binBytes), len(webBytes))
@@ -263,6 +265,7 @@ func extractTarGz(data []byte, destDir string) error {
 				return err
 			}
 			_, copyErr := io.Copy(f, io.LimitReader(tr, 16*1024*1024))
+			_ = f.Sync()
 			_ = f.Close()
 			if copyErr != nil {
 				return copyErr

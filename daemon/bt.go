@@ -159,6 +159,12 @@ func getBTStatus() BTStatusInfo {
 }
 
 func configureBluetoothAdapter() {
+	for i := 0; i < 20; i++ {
+		if busctlGetString("/org/bluez/hci0", "org.bluez.Adapter1", "Address") != "" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
 	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Powered", "b", "true")
 	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Alias", "s", "Thing Deck")
 	_ = busctlSet("/org/bluez/hci0", "org.bluez.Adapter1", "Pairable", "b", "true")
