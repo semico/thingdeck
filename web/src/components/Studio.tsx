@@ -913,14 +913,23 @@ export const Studio: React.FC = () => {
 
   const exportConfigJson = () => {
     if (!config) return;
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: "application/json" });
+    const jsonText = JSON.stringify(config, null, 2);
+    const wkSave = (window as unknown as {
+      webkit?: { messageHandlers?: { saveFile?: { postMessage: (msg: unknown) => void } } };
+    }).webkit?.messageHandlers?.saveFile;
+    if (wkSave) {
+      wkSave.postMessage({ filename: "thingdeck-config.json", content: jsonText });
+      flashToast("📦 请在弹出窗口选择保存位置");
+      return;
+    }
+    const blob = new Blob([jsonText], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = "thingdeck-config.json";
     a.click();
     URL.revokeObjectURL(url);
-    flashToast("📦 已导出 thingdeck-config.json");
+    flashToast("📦 已导出 thingdeck-config.json 到下载目录");
   };
 
   const importConfigJson = (file: File | null) => {

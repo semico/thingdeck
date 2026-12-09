@@ -31,7 +31,7 @@ struct IncomingAgentMsg: Decodable {
     let bodyB64: String?
 }
 
-final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate {
+final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSocketDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var statusItem: NSStatusItem!
     private var statusMenuItem: NSMenuItem!
     private var statsMenuItem: NSMenuItem!
@@ -634,6 +634,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             win.appearance = NSAppearance(named: .darkAqua)
 
             let webCfg = WKWebViewConfiguration()
+            webCfg.userContentController.add(self, name: "saveFile")
             let handler = StudioSchemeHandler { [weak self] method, path, ct, body, done in
                 self?.sendBTHTTPProxy(method: method, path: path, contentType: ct, body: body, completion: done)
             }
@@ -653,6 +654,37 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         studioWebView?.load(URLRequest(url: url))
         NSApp.activate(ignoringOtherApps: true)
         studioWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "saveFile",
+              let dict = message.body as? [String: Any],
+              let content = dict["content"] as? String else { return }
+        let filename = (dict["filename"] as? String) ?? "thingdeck-config.json"
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = filename
+        panel.canCreateDirectories = true
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+
+        let writeBlock: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let destURL = panel.url else { return }
+            do {
+                try content.write(to: destURL, atomically: true, encoding: .utf8)
+                NSWorkspace.shared.activateFileViewerSelecting([destURL])
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "导出失败"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+        }
+
+        if let win = studioWindow {
+            panel.beginSheetModal(for: win, completionHandler: writeBlock)
+        } else {
+            writeBlock(panel.runModal())
+        }
     }
 
     func webView(
