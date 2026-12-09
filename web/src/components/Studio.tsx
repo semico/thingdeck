@@ -670,11 +670,30 @@ export const Studio: React.FC = () => {
   const [appVersion, setAppVersion] = useState("0.3.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatingOTA, setUpdatingOTA] = useState(false);
+  const [otaOverlay, setOtaOverlay] = useState<{ pct: number; message: string; tag: string } | null>(null);
   const [updateMsg, setUpdateMsg] = useState<{ text: string; url?: string; tag?: string; isLatest?: boolean } | null>(null);
 
   const runOTAUpdate = async (tag: string) => {
     setUpdatingOTA(true);
-    setUpdateMsg({ text: `正在通过 Mac 下载并热更新设备端到 ${tag}...（约 5–10 秒）` });
+    setOtaOverlay({ pct: 8, message: "正在连接设备并启动热更新...", tag });
+    const pollId = window.setInterval(() => {
+      fetch("/api/status")
+        .then((r) => r.json())
+        .then((d: { ota?: { active?: boolean; pct?: number; message?: string } }) => {
+          if (d?.ota?.active) {
+            setOtaOverlay({
+              pct: typeof d.ota.pct === "number" ? d.ota.pct : 25,
+              message: d.ota.message || "正在更新...",
+              tag,
+            });
+          } else {
+            setOtaOverlay((prev) =>
+              prev && prev.pct < 85 ? { ...prev, pct: Math.min(85, prev.pct + 3) } : prev,
+            );
+          }
+        })
+        .catch(() => {});
+    }, 900);
     try {
       const r = await fetch("/api/ota/update", {
         method: "POST",
@@ -682,13 +701,18 @@ export const Studio: React.FC = () => {
         body: JSON.stringify({ tag }),
       });
       const res = (await r.json()) as { ok?: boolean; message?: string; error?: string };
+      window.clearInterval(pollId);
       if (res.ok) {
-        setUpdateMsg({ text: res.message || `已更新到 ${tag}，设备端正在重启，请 3 秒后刷新页面。` });
+        setOtaOverlay({ pct: 100, message: "更新完成，设备端正在重启，即将自动刷新...", tag });
+        setUpdateMsg({ text: res.message || `已更新到 ${tag}，设备端正在重启...` });
         window.setTimeout(() => window.location.reload(), 3200);
       } else {
+        setOtaOverlay(null);
         setUpdateMsg({ text: `热更新失败：${res.error || "未知错误"}`, tag });
       }
     } catch (err) {
+      window.clearInterval(pollId);
+      setOtaOverlay(null);
       setUpdateMsg({ text: `热更新异常：${String(err)}`, tag });
     } finally {
       setUpdatingOTA(false);
@@ -3046,6 +3070,63 @@ export const Studio: React.FC = () => {
           </div>
         </aside>
       </div>
+
+      {otaOverlay && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(6, 10, 18, 0.84)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "wait",
+            userSelect: "none",
+          }}
+        >
+          <div
+            style={{
+              width: 440,
+              maxWidth: "90vw",
+              borderRadius: 18,
+              background: "#0f172a",
+              border: "1px solid rgba(56, 189, 248, 0.45)",
+              boxShadow: "0 24px 64px rgba(0, 0, 0, 0.72)",
+              padding: "24px 26px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "#f8fafc" }}>
+                ⚡ 正在热更新设备端 ({otaOverlay.tag})
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "#38bdf8", fontVariantNumeric: "tabular-nums" }}>
+                {otaOverlay.pct}%
+              </div>
+            </div>
+            <div style={{ width: "100%", height: 10, borderRadius: 99, background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
+              <div
+                style={{
+                  width: `${Math.max(5, Math.min(100, otaOverlay.pct))}%`,
+                  height: "100%",
+                  borderRadius: 99,
+                  background: "linear-gradient(90deg, #2563eb, #38bdf8)",
+                  transition: "width 350ms ease",
+                }}
+              />
+            </div>
+            <div style={{ fontSize: 13, color: "#cbd5e1" }}>{otaOverlay.message}</div>
+            <div style={{ fontSize: 11.5, color: "#64748b" }}>
+              更新期间已锁定操作，请勿关闭 Studio、断开 USB/蓝牙或给 Car Thing 断电。
+            </div>
+          </div>
+        </div>
+      )}
 
       {aboutOpen && (
         <div

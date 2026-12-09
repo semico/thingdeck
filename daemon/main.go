@@ -123,6 +123,7 @@ type Hub struct {
 	weather       *WeatherInfo
 	nextEvent     *CalendarEventInfo
 	timezone      string
+	ota           *OTAProgress
 	store         *ConfigStore
 	rpcMu         sync.Mutex
 	rpcSeq        uint64
@@ -237,6 +238,7 @@ func (h *Hub) statusSnapshot() map[string]any {
 		"weather":       h.weather,
 		"nextEvent":     h.nextEvent,
 		"timezone":      h.timezone,
+		"ota":           h.ota,
 	}
 }
 

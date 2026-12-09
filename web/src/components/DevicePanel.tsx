@@ -96,6 +96,15 @@ export const DevicePanel: React.FC = () => {
     address: string;
     devices: { address: string; name: string; paired: boolean; trusted: boolean; connected: boolean }[];
   } | null>(null);
+  const [otaProgress, setOtaProgress] = useState<{
+    active: boolean;
+    stage: string;
+    pct: number;
+    tag?: string;
+    message?: string;
+  } | null>(null);
+  const hadOTARestartRef = useRef(false);
+  const otaActiveRef = useRef(false);
 
   const loadBtStatus = useCallback(() => {
     setBtLoading(true);
@@ -166,6 +175,10 @@ export const DevicePanel: React.FC = () => {
         try {
           const msg = JSON.parse(e.data);
           if (msg.type === "init") {
+            if (hadOTARestartRef.current) {
+              window.location.reload();
+              return;
+            }
             setConfig(msg.config);
             setAgentOnline(Boolean(msg.agentOnline));
             setTransport(msg.transport || (msg.agentOnline ? "usb" : "offline"));
@@ -206,6 +219,15 @@ export const DevicePanel: React.FC = () => {
             setWeather(msg.weather);
           } else if (msg.type === "next_event") {
             setNextEvent(msg.nextEvent || null);
+          } else if (msg.type === "ota_progress" && msg.ota) {
+            otaActiveRef.current = Boolean(msg.ota.active);
+            setOtaProgress(msg.ota.active || msg.ota.stage === "error" ? msg.ota : null);
+            if (msg.ota.stage === "restarting") {
+              hadOTARestartRef.current = true;
+            }
+            if (msg.ota.stage === "error") {
+              window.setTimeout(() => setOtaProgress(null), 4000);
+            }
           } else if (msg.type === "plugins_updated") {
             loadPlugins();
           } else if (msg.type === "voice_state") {
@@ -268,6 +290,7 @@ export const DevicePanel: React.FC = () => {
 
   const triggerAction = useCallback(
     (action: Action | undefined, label: string, source: string) => {
+      if (otaActiveRef.current) return;
       if (!action || action.type === "none") return;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1383,6 +1406,73 @@ export const DevicePanel: React.FC = () => {
         )}
       </div>
       </div>
+
+      {otaProgress && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 200,
+            background: "rgba(5, 8, 15, 0.92)",
+            backdropFilter: "blur(12px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            userSelect: "none",
+          }}
+        >
+          <div
+            style={{
+              width: 480,
+              maxWidth: "88%",
+              borderRadius: 22,
+              background: "linear-gradient(155deg, rgba(22, 30, 48, 0.98), rgba(11, 15, 25, 0.99))",
+              border: `1.5px solid ${otaProgress.stage === "error" ? "rgba(248,113,113,0.65)" : "rgba(56,189,248,0.6)"}`,
+              boxShadow: "0 24px 64px rgba(0,0,0,0.8)",
+              padding: "24px 28px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+              color: "#f1f5f9",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ fontSize: 18, fontWeight: 800 }}>
+                {otaProgress.stage === "error" ? "⚠️ 热更新失败" : `⚡ 正在热更新 ${otaProgress.tag || ""}`}
+              </div>
+              {otaProgress.stage !== "error" && (
+                <div style={{ fontSize: 18, fontWeight: 800, color: "#38bdf8", fontVariantNumeric: "tabular-nums" }}>
+                  {otaProgress.pct}%
+                </div>
+              )}
+            </div>
+            {otaProgress.stage !== "error" && (
+              <div style={{ width: "100%", height: 10, borderRadius: 99, background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
+                <div
+                  style={{
+                    width: `${Math.max(5, Math.min(100, otaProgress.pct))}%`,
+                    height: "100%",
+                    borderRadius: 99,
+                    background: "linear-gradient(90deg, #2563eb, #38bdf8)",
+                    transition: "width 350ms ease",
+                  }}
+                />
+              </div>
+            )}
+            <div style={{ fontSize: 14, color: otaProgress.stage === "error" ? "#fca5a5" : "#cbd5e1" }}>
+              {otaProgress.message || "正在准备更新..."}
+            </div>
+            {otaProgress.stage !== "error" && (
+              <div style={{ fontSize: 12, color: "#64748b" }}>
+                更新期间已锁定屏幕与按键，请勿断开电源或操作设备
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {btModalOpen && (
         <div
