@@ -48,6 +48,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
     private var otaCache: [String: Data] = [:]
     private let otaChunkSize = 131072 // 128 KB per chunk (~175 KB base64)
+    private var stagedUpdateTag: String?
+    private var stagedUpdateAppPath: String?
 
     private let endpoints = ["10.42.1.42:7700", "thingdeck.local:7700", "10.42.1.42:7700", "bridgething.local:7700", "nocturne.local:7700"]
     private var endpointIdx = 0
@@ -980,8 +982,81 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         alert.runModal()
     }
 
+    private func findMacZipURL(in json: [String: Any]) -> String? {
+        guard let assets = json["assets"] as? [[String: Any]] else { return nil }
+        for a in assets {
+            let name = (a["name"] as? String) ?? ""
+            if name.hasPrefix("ThingDeck-") && name.hasSuffix("-macos.zip"),
+               let url = a["browser_download_url"] as? String {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private func stageUpdate(tag: String, zipURLStr: String, completion: @escaping (Result<String, Error>) -> Void) {
+        guard let zipURL = URL(string: zipURLStr) else {
+            completion(.failure(NSError(domain: "ThingDeckUpdate", code: 1, userInfo: [NSLocalizedDescriptionKey: "无效的下载地址"])))
+            return
+        }
+        var req = URLRequest(url: zipURL, timeoutInterval: 60.0)
+        req.setValue("ThingDeck-Updater/1.0", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            if let err = err {
+                completion(.failure(err))
+                return
+            }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(code), let data, data.count > 20000 else {
+                completion(.failure(NSError(domain: "ThingDeckUpdate", code: code, userInfo: [NSLocalizedDescriptionKey: "下载失败 (HTTP \(code))"])))
+                return
+            }
+            let baseDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("thingdeck-update-\(tag)-\(UUID().uuidString)")
+            let zipPath = baseDir.appendingPathComponent("update.zip")
+            let extDir = baseDir.appendingPathComponent("extracted")
+            do {
+                try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+                try data.write(to: zipPath)
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                p.arguments = ["-xk", zipPath.path, extDir.path]
+                try p.run()
+                p.waitUntilExit()
+                guard p.terminationStatus == 0 else {
+                    throw NSError(domain: "ThingDeckUpdate", code: 2, userInfo: [NSLocalizedDescriptionKey: "解压更新包失败"])
+                }
+                let appPath = extDir.appendingPathComponent("ThingDeck.app").path
+                guard FileManager.default.fileExists(atPath: appPath) else {
+                    throw NSError(domain: "ThingDeckUpdate", code: 3, userInfo: [NSLocalizedDescriptionKey: "更新包中未找到 ThingDeck.app"])
+                }
+                completion(.success(appPath))
+            } catch {
+                completion(.failure(error))
+            }
+        }.resume()
+    }
+
+    private func applyStagedUpdateAndRelaunch(newAppPath: String) {
+        let currentAppPath = Bundle.main.bundlePath
+        guard currentAppPath.hasSuffix(".app") else { return }
+        let backupPath = currentAppPath + ".old"
+        let script = """
+        sleep 0.6
+        rm -rf "$3"
+        mv "$1" "$3" && mv "$2" "$1" && rm -rf "$3" || { mv "$3" "$1"; exit 1; }
+        open -n "$1"
+        """
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", script, "updater", currentAppPath, newAppPath, backupPath]
+        try? proc.run()
+        bt.disconnect()
+        NSApp.terminate(nil)
+    }
+
     private func checkForUpdatesSilent() {
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.1"
         guard let url = URL(string: "https://api.github.com/repos/semico/thingdeck/releases/latest") else { return }
         var req = URLRequest(url: url, timeoutInterval: 8.0)
         req.setValue("ThingDeck/\(ver)", forHTTPHeaderField: "User-Agent")
@@ -992,7 +1067,23 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let latestTag = json["tag_name"] as? String else { return }
             let cleanLatest = latestTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            if !cleanLatest.isEmpty && cleanLatest != ver {
+            guard !cleanLatest.isEmpty && cleanLatest != ver else { return }
+            DispatchQueue.main.async {
+                self.updateMenuItem?.title = "🔔 正在后台下载 \(latestTag)..."
+            }
+            if let zipURL = self.findMacZipURL(in: json) {
+                self.stageUpdate(tag: latestTag, zipURLStr: zipURL) { result in
+                    DispatchQueue.main.async {
+                        if case .success(let appPath) = result {
+                            self.stagedUpdateTag = latestTag
+                            self.stagedUpdateAppPath = appPath
+                            self.updateMenuItem?.title = "🔄 重启并更新到 \(latestTag)（已就绪）"
+                        } else {
+                            self.updateMenuItem?.title = "🔔 发现新版本 \(latestTag)（点击更新）..."
+                        }
+                    }
+                }
+            } else {
                 DispatchQueue.main.async {
                     self.updateMenuItem?.title = "🔔 发现新版本 \(latestTag)（点击更新）..."
                 }
@@ -1001,30 +1092,76 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     @objc private func checkForUpdates() {
-        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        if let tag = stagedUpdateTag, let appPath = stagedUpdateAppPath,
+           FileManager.default.fileExists(atPath: appPath) {
+            let alert = NSAlert()
+            alert.messageText = "新版本 \(tag) 已下载就绪"
+            alert.informativeText = "点击「立即重启并更新」将自动替换并重启 ThingDeck.app（约 1 秒）。"
+            alert.addButton(withTitle: "立即重启并更新")
+            alert.addButton(withTitle: "稍后")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                applyStagedUpdateAndRelaunch(newAppPath: appPath)
+            }
+            return
+        }
+
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.1"
         guard let url = URL(string: "https://api.github.com/repos/semico/thingdeck/releases/latest") else { return }
         var req = URLRequest(url: url, timeoutInterval: 8.0)
         req.setValue("ThingDeck/\(ver)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { data, resp, _ in
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self else { return }
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             var latestTag = ""
             var htmlURL = "https://github.com/semico/thingdeck/releases"
+            var zipURL: String? = nil
             if code == 200, let data,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 latestTag = (json["tag_name"] as? String) ?? ""
                 if let u = json["html_url"] as? String { htmlURL = u }
+                zipURL = self.findMacZipURL(in: json)
             }
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 let cleanLatest = latestTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
                 if !cleanLatest.isEmpty && cleanLatest != ver {
                     alert.messageText = "发现新版本 \(latestTag)"
-                    alert.informativeText = "当前版本为 v\(ver)，是否打开下载页面？"
-                    alert.addButton(withTitle: "前往下载")
-                    alert.addButton(withTitle: "稍后")
-                    NSApp.activate(ignoringOtherApps: true)
-                    if alert.runModal() == .alertFirstButtonReturn, let u = URL(string: htmlURL) {
-                        NSWorkspace.shared.open(u)
+                    if let zip = zipURL {
+                        alert.informativeText = "当前版本为 v\(ver)，点击后将自动下载、替换并重启 Thing Deck。"
+                        alert.addButton(withTitle: "立即自动更新并重启")
+                        alert.addButton(withTitle: "稍后")
+                        NSApp.activate(ignoringOtherApps: true)
+                        if alert.runModal() == .alertFirstButtonReturn {
+                            self.updateMenuItem?.title = "⏳ 正在下载 \(latestTag)..."
+                            self.stageUpdate(tag: latestTag, zipURLStr: zip) { result in
+                                DispatchQueue.main.async {
+                                    switch result {
+                                    case .success(let appPath):
+                                        self.applyStagedUpdateAndRelaunch(newAppPath: appPath)
+                                    case .failure(let err):
+                                        self.updateMenuItem?.title = "检查更新..."
+                                        let errAlert = NSAlert()
+                                        errAlert.messageText = "自动更新失败"
+                                        errAlert.informativeText = err.localizedDescription
+                                        errAlert.addButton(withTitle: "手动下载")
+                                        errAlert.addButton(withTitle: "取消")
+                                        NSApp.activate(ignoringOtherApps: true)
+                                        if errAlert.runModal() == .alertFirstButtonReturn, let u = URL(string: htmlURL) {
+                                            NSWorkspace.shared.open(u)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        alert.informativeText = "当前版本为 v\(ver)，是否打开下载页面？"
+                        alert.addButton(withTitle: "前往下载")
+                        alert.addButton(withTitle: "稍后")
+                        NSApp.activate(ignoringOtherApps: true)
+                        if alert.runModal() == .alertFirstButtonReturn, let u = URL(string: htmlURL) {
+                            NSWorkspace.shared.open(u)
+                        }
                     }
                 } else {
                     alert.messageText = "Thing Deck v\(ver)"
