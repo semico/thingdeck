@@ -8,7 +8,7 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private var txQueueData = Data()
     private var txOffset = 0
     private var inFlightCount = 0
-    private let maxInFlight = 8
+    private let maxInFlight = 2
 
     var onConnected: ((String) -> Void)?
     var onDisconnected: (() -> Void)?
@@ -97,6 +97,18 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
                     ptr.copyMemory(from: base.advanced(by: txOffset), byteCount: count)
                 }
             }
+            inFlightCount += 1
+            let res = ch.writeAsync(ptr, length: UInt16(count), refcon: ptr)
+            if res != kIOReturnSuccess {
+                inFlightCount = max(0, inFlightCount - 1)
+                ptr.deallocate()
+                // Backpressure (buffer full / busy): wait for writeComplete callback without advancing txOffset
+                if res == kIOReturnNoSpace || res == kIOReturnBusy {
+                    return
+                }
+                disconnect()
+                return
+            }
             txOffset += count
             if txOffset >= txQueueData.count {
                 txQueueData.removeAll(keepingCapacity: true)
@@ -104,14 +116,6 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
             } else if txOffset >= 65536 {
                 txQueueData.removeSubrange(0..<txOffset)
                 txOffset = 0
-            }
-            inFlightCount += 1
-            let res = ch.writeAsync(ptr, length: UInt16(count), refcon: ptr)
-            if res != kIOReturnSuccess {
-                inFlightCount = max(0, inFlightCount - 1)
-                ptr.deallocate()
-                disconnect()
-                return
             }
         }
     }

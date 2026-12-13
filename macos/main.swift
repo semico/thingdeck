@@ -47,7 +47,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var httpProxySeq: UInt64 = 0
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
     private var otaCache: [String: Data] = [:]
-    private let otaChunkSize = 98304 // 96 KB per chunk (~131 KB base64) for fast pipelined BT OTA
+    private var otaChunkSize: Int { usbConnected ? 262144 : 16384 } // 256 KB over USB, 16 KB over BT
+    private var otaChunkSizes: [String: Int] = [:]
     private var otaActiveUntil: Date = .distantPast
     private var stagedUpdateTag: String?
     private var stagedUpdateAppPath: String?
@@ -182,6 +183,17 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         }
         bt.onDisconnected = { [weak self] in
             guard let self else { return }
+            self.otaActiveUntil = .distantPast
+            self.otaCache.removeAll()
+            self.otaChunkSizes.removeAll()
+            if !self.usbConnected && !self.httpProxyCallbacks.isEmpty {
+                let pending = self.httpProxyCallbacks
+                self.httpProxyCallbacks.removeAll()
+                let errData = Data("{\"ok\":false,\"error\":\"蓝牙连接已断开，请重试或插上 USB 线更新\"}".utf8)
+                for (_, cb) in pending {
+                    cb(503, "application/json", errData)
+                }
+            }
             self.updateStatusIcon()
             if !self.usbConnected {
                 self.scheduleReconnect()
@@ -524,6 +536,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                 let metaStr = (try? JSONSerialization.data(withJSONObject: meta)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                 DispatchQueue.main.async {
                     self.otaCache[cid] = payload
+                    self.otaChunkSizes[cid] = chunkSize
                     self.sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": 200, "output": metaStr])
                 }
             }.resume()
@@ -535,16 +548,19 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                 sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "OTA 缓存已失效"])
                 return
             }
-            let start = idx * otaChunkSize
+            let chunkSize = otaChunkSizes[cid] ?? otaChunkSize
+            let start = idx * chunkSize
             guard start < payload.count else {
                 otaCache.removeValue(forKey: cid)
+                otaChunkSizes.removeValue(forKey: cid)
                 sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "分片索引越界"])
                 return
             }
-            let end = min(start + otaChunkSize, payload.count)
+            let end = min(start + chunkSize, payload.count)
             let chunk = payload.subdata(in: start..<end)
             if end >= payload.count {
                 otaCache.removeValue(forKey: cid)
+                otaChunkSizes.removeValue(forKey: cid)
                 otaActiveUntil = Date().addingTimeInterval(8.0)
             }
             sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": 200, "output": chunk.base64EncodedString()])

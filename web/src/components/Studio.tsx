@@ -3131,8 +3131,9 @@ export const Studio: React.FC = () => {
               />
             </div>
             <div style={{ fontSize: 13, color: "#cbd5e1" }}>{otaOverlay.message}</div>
-            <div style={{ fontSize: 11.5, color: "#64748b" }}>
-              更新期间已锁定操作，请勿关闭 Studio、断开 USB/蓝牙或给 Car Thing 断电。
+            <div style={{ fontSize: 11.5, color: "#64748b", lineHeight: 1.5 }}>
+              更新期间已锁定操作，请勿关闭 Studio 或给 Car Thing 断电。
+              {window.location.protocol === "thingdeck:" && " 蓝牙传输较慢（约 2–4 分钟），插上 USB 线更新仅需 3 秒。"}
             </div>
           </div>
         </div>
