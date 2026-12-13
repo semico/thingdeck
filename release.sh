@@ -73,7 +73,7 @@ ditto -c -k --sequesterRsrc --keepParent "$ROOT/dist/ThingDeck.app" "$ROOT/dist/
 
 # Optional Apple Notarization + Stapling (uses local Keychain profile, zero secrets in repo)
 NOTARY_PROFILE="${NOTARY_PROFILE:-thingdeck-notary}"
-if codesign -dv "$ROOT/dist/ThingDeck.app" 2>&1 | grep -q "Developer ID Application"; then
+if codesign -dvv "$ROOT/dist/ThingDeck.app" 2>&1 | grep -q "Developer ID Application"; then
   if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
     echo "==> Submitting ThingDeck.app for Apple Notarization (profile: ${NOTARY_PROFILE})..."
     xcrun notarytool submit "$ROOT/dist/ThingDeck-${TAG}-macos.zip" --keychain-profile "$NOTARY_PROFILE" --wait
