@@ -47,7 +47,8 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var httpProxySeq: UInt64 = 0
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
     private var otaCache: [String: Data] = [:]
-    private let otaChunkSize = 32768 // 32 KB per chunk (~44 KB base64, smooth live progress over BT)
+    private let otaChunkSize = 98304 // 96 KB per chunk (~131 KB base64) for fast pipelined BT OTA
+    private var otaActiveUntil: Date = .distantPast
     private var stagedUpdateTag: String?
     private var stagedUpdateAppPath: String?
 
@@ -94,13 +95,14 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
 
         pingTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            if self.bt.isConnected && !self.usbConnected && Date().timeIntervalSince(self.bt.lastActivityAt) > 35.0 {
+            let otaBusy = Date() < self.otaActiveUntil
+            if !otaBusy && self.bt.isConnected && !self.usbConnected && Date().timeIntervalSince(self.bt.lastActivityAt) > 35.0 {
                 // Silent zombie Bluetooth link (no pong/data for >35s) -> reset & auto-reconnect
                 self.bt.disconnect()
                 self.scheduleReconnect()
                 return
             }
-            guard self.activeTransport != "offline" else { return }
+            guard self.activeTransport != "offline", !otaBusy else { return }
             self.sendJSON(["type": "ping"])
         }
 
@@ -109,7 +111,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             let s = self.monitor.sample()
             let batText = s.batteryPct >= 0 ? " · 电量 \(s.batteryPct)%" : ""
             self.statsMenuItem.title = String(format: "CPU %.0f%% · 内存 %.1fG%@", s.cpu, s.memUsedGb, batText)
-            if self.activeTransport != "offline" {
+            if self.activeTransport != "offline" && Date() >= self.otaActiveUntil {
                 self.sendJSON([
                     "type": "system_stats",
                     "stats": [
@@ -127,7 +129,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         }
 
         mediaTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
-            guard let self, self.activeTransport != "offline" else { return }
+            guard let self, self.activeTransport != "offline", Date() >= self.otaActiveUntil else { return }
             self.feeds.fetchNowPlaying { info in
                 if let info {
                     self.sendJSON(["type": "now_playing", "nowPlaying": info])
@@ -481,6 +483,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             return
         }
         if kind == "ota_prepare" {
+            otaActiveUntil = Date().addingTimeInterval(90.0)
             guard let urlStr = msg.url?.trimmingCharacters(in: .whitespacesAndNewlines),
                   let url = URL(string: urlStr) else {
                 sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "无效的下载 URL"])
@@ -527,6 +530,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             return
         }
         if kind == "ota_chunk" {
+            otaActiveUntil = Date().addingTimeInterval(45.0)
             guard let cid = msg.cacheId, let idx = msg.chunkIndex, let payload = otaCache[cid] else {
                 sendJSON(["type": "rpc_response", "reqId": reqId, "ok": false, "error": "OTA 缓存已失效"])
                 return
@@ -541,6 +545,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             let chunk = payload.subdata(in: start..<end)
             if end >= payload.count {
                 otaCache.removeValue(forKey: cid)
+                otaActiveUntil = Date().addingTimeInterval(8.0)
             }
             sendJSON(["type": "rpc_response", "reqId": reqId, "ok": true, "status": 200, "output": chunk.base64EncodedString()])
             return
@@ -744,7 +749,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             if let body, !body.isEmpty { payload["bodyB64"] = body.base64EncodedString() }
             self.sendJSON(payload)
 
-            let timeoutSec: Double = path.hasPrefix("/api/ota/") ? 180.0 : 15.0
+            let timeoutSec: Double = path.hasPrefix("/api/ota/") ? 420.0 : 15.0
             DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSec) { [weak self] in
                 if let cb = self?.httpProxyCallbacks.removeValue(forKey: reqId) {
                     let errData = Data("{\"ok\":false,\"error\":\"蓝牙请求超时\"}".utf8)
