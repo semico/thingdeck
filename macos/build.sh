@@ -35,5 +35,22 @@ fi
   "$ROOT/main.swift" \
   -o "$APP_DIR/Contents/MacOS/ThingDeck"
 
-codesign --force --deep --sign - --identifier com.thingdeck.macos "$APP_DIR" >/dev/null 2>&1 || true
+SIGN_ID="${CODESIGN_IDENTITY:-}"
+SIGN_ARGS=(--force --deep --identifier com.thingdeck.macos)
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"Developer ID Application: \([^"]*\)".*/Developer ID Application: \1/p' | head -n 1 || true)"
+fi
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"Apple Development: \([^"]*\)".*/Apple Development: \1/p' | head -n 1 || true)"
+fi
+if [ -n "$SIGN_ID" ]; then
+  if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+    SIGN_ARGS+=(--options runtime --timestamp)
+  fi
+  codesign "${SIGN_ARGS[@]}" --sign "$SIGN_ID" "$APP_DIR"
+  echo "Signed $APP_DIR with: $SIGN_ID"
+else
+  codesign "${SIGN_ARGS[@]}" --sign - "$APP_DIR" >/dev/null 2>&1 || true
+  echo "Signed $APP_DIR (ad-hoc)"
+fi
 echo "Built $APP_DIR"
