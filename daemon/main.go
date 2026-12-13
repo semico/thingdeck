@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const AppVersion = "0.3.3"
+const AppVersion = "0.3.4"
 
 type SystemStats struct {
 	CPU             float64 `json:"cpu"`

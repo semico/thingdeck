@@ -667,7 +667,7 @@ export const Studio: React.FC = () => {
   const [testingScript, setTestingScript] = useState(false);
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState("0.3.3");
+  const [appVersion, setAppVersion] = useState("0.3.4");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatingOTA, setUpdatingOTA] = useState(false);
   const [otaOverlay, setOtaOverlay] = useState<{ pct: number; message: string; tag: string } | null>(null);
@@ -689,7 +689,7 @@ export const Studio: React.FC = () => {
           }
         })
         .catch(() => {});
-    }, 650);
+    }, 1500);
     try {
       const r = await fetch("/api/ota/update", {
         method: "POST",
