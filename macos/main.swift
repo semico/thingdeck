@@ -47,7 +47,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     private var httpProxySeq: UInt64 = 0
     private var httpProxyCallbacks: [String: (Int, String, Data) -> Void] = [:]
     private var otaCache: [String: Data] = [:]
-    private let otaChunkSize = 131072 // 128 KB per chunk (~175 KB base64)
+    private let otaChunkSize = 32768 // 32 KB per chunk (~44 KB base64, smooth live progress over BT)
     private var stagedUpdateTag: String?
     private var stagedUpdateAppPath: String?
 

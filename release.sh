@@ -85,6 +85,7 @@ git -C "$ROOT" commit -m "chore(release): ${TAG}"
 git -C "$ROOT" push origin main
 
 echo "==> Publishing GitHub Release ${TAG}..."
+git -C "$ROOT" fetch --tags >/dev/null 2>&1 || true
 NOTES_FILE="$(mktemp)"
 {
   echo "## Thing Deck ${TAG}"

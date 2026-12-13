@@ -5,7 +5,8 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private let channelID: BluetoothRFCOMMChannelID
     private var rfcommChannel: IOBluetoothRFCOMMChannel?
     private var rxBuffer = Data()
-    private let txQueue = DispatchQueue(label: "com.thingdeck.bt.tx")
+    private var txQueueData = Data()
+    private var txInFlight = false
 
     var onConnected: ((String) -> Void)?
     var onDisconnected: (() -> Void)?
@@ -55,6 +56,8 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func disconnect() {
         rfcommChannel?.close()
         rfcommChannel = nil
+        txQueueData.removeAll(keepingCapacity: false)
+        txInFlight = false
         if isConnected {
             isConnected = false
             onDisconnected?()
@@ -62,29 +65,49 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 
     func sendLine(_ text: String) {
-        guard isConnected, let ch = rfcommChannel else { return }
         let payload = Data((text + "\n").utf8)
-        txQueue.async { [weak self] in
-            guard ch.isOpen() else {
-                DispatchQueue.main.async { self?.disconnect() }
+        let enqueue = {
+            guard self.isConnected, let ch = self.rfcommChannel, ch.isOpen() else { return }
+            self.txQueueData.append(payload)
+            self.pumpTX()
+        }
+        if Thread.isMainThread {
+            enqueue()
+        } else {
+            DispatchQueue.main.async(execute: enqueue)
+        }
+    }
+
+    private func pumpTX() {
+        guard !txInFlight, isConnected, let ch = rfcommChannel else { return }
+        guard !txQueueData.isEmpty else { return }
+        guard ch.isOpen() else {
+            disconnect()
+            return
+        }
+        let mtu = max(64, min(Int(ch.getMTU()), 512))
+        let count = min(mtu, txQueueData.count)
+        var chunk = txQueueData.prefix(count)
+        txQueueData.removeFirst(count)
+        txInFlight = true
+        let res: IOReturn = chunk.withUnsafeMutableBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return kIOReturnError }
+            return ch.writeAsync(base, length: UInt16(count), refcon: nil)
+        }
+        if res != kIOReturnSuccess {
+            txInFlight = false
+            disconnect()
+        }
+    }
+
+    func rfcommChannelWriteComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, refcon: UnsafeMutableRawPointer!, status error: IOReturn) {
+        DispatchQueue.main.async {
+            self.txInFlight = false
+            if error != kIOReturnSuccess {
+                self.disconnect()
                 return
             }
-            let mtu = max(64, min(Int(ch.getMTU()), 512))
-            var offset = 0
-            while offset < payload.count {
-                let end = min(offset + mtu, payload.count)
-                var chunk = payload.subdata(in: offset..<end)
-                let chunkLen = chunk.count
-                let res: IOReturn = chunk.withUnsafeMutableBytes { rawBuf in
-                    guard let base = rawBuf.baseAddress else { return kIOReturnError }
-                    return ch.writeSync(base, length: UInt16(chunkLen))
-                }
-                if res != kIOReturnSuccess {
-                    DispatchQueue.main.async { self?.disconnect() }
-                    return
-                }
-                offset = end
-            }
+            self.pumpTX()
         }
     }
 
