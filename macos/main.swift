@@ -91,7 +91,14 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
         }
 
         pingTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
-            guard let self, self.activeTransport != "offline" else { return }
+            guard let self else { return }
+            if self.bt.isConnected && !self.usbConnected && Date().timeIntervalSince(self.bt.lastActivityAt) > 35.0 {
+                // Silent zombie Bluetooth link (no pong/data for >35s) -> reset & auto-reconnect
+                self.bt.disconnect()
+                self.scheduleReconnect()
+                return
+            }
+            guard self.activeTransport != "offline" else { return }
             self.sendJSON(["type": "ping"])
         }
 
@@ -170,7 +177,11 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             self.pushInitialData()
         }
         bt.onDisconnected = { [weak self] in
-            self?.updateStatusIcon()
+            guard let self else { return }
+            self.updateStatusIcon()
+            if !self.usbConnected {
+                self.scheduleReconnect()
+            }
         }
         bt.onMessage = { [weak self] line in
             self?.handleIncoming(line)
@@ -311,6 +322,19 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     private func observeFrontmostApp() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            if self.bt.isConnected {
+                self.bt.disconnect()
+            }
+            self.usbFailCount = 0
+            self.connectUSB()
+        }
+
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,

@@ -15,6 +15,7 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private(set) var isConnected = false
     private(set) var deviceName: String = ""
     private(set) var lastError: String = ""
+    private(set) var lastActivityAt: Date = Date()
 
     init(channelID: BluetoothRFCOMMChannelID = 4) {
         self.channelID = channelID
@@ -63,7 +64,11 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func sendLine(_ text: String) {
         guard isConnected, let ch = rfcommChannel else { return }
         let payload = Data((text + "\n").utf8)
-        txQueue.async {
+        txQueue.async { [weak self] in
+            guard ch.isOpen() else {
+                DispatchQueue.main.async { self?.disconnect() }
+                return
+            }
             let mtu = max(64, min(Int(ch.getMTU()), 512))
             var offset = 0
             while offset < payload.count {
@@ -75,7 +80,8 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
                     return ch.writeSync(base, length: UInt16(chunkLen))
                 }
                 if res != kIOReturnSuccess {
-                    break
+                    DispatchQueue.main.async { self?.disconnect() }
+                    return
                 }
                 offset = end
             }
@@ -88,6 +94,7 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
         DispatchQueue.main.async {
             if error == kIOReturnSuccess {
                 self.isConnected = true
+                self.lastActivityAt = Date()
                 self.onConnected?(self.deviceName)
             } else {
                 self.isConnected = false
@@ -108,6 +115,7 @@ final class BluetoothTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
+        DispatchQueue.main.async { self.lastActivityAt = Date() }
         let chunk = Data(bytes: dataPointer, count: dataLength)
         rxBuffer.append(chunk)
         while let newlineRange = rxBuffer.range(of: Data([0x0A])) {
