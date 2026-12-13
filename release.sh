@@ -71,6 +71,21 @@ echo "==> Building macOS ThingDeck.app..."
 rm -f "$ROOT/dist/ThingDeck-${TAG}-macos.zip"
 ditto -c -k --sequesterRsrc --keepParent "$ROOT/dist/ThingDeck.app" "$ROOT/dist/ThingDeck-${TAG}-macos.zip"
 
+# Optional Apple Notarization + Stapling (uses local Keychain profile, zero secrets in repo)
+NOTARY_PROFILE="${NOTARY_PROFILE:-thingdeck-notary}"
+if codesign -dv "$ROOT/dist/ThingDeck.app" 2>&1 | grep -q "Developer ID Application"; then
+  if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+    echo "==> Submitting ThingDeck.app for Apple Notarization (profile: ${NOTARY_PROFILE})..."
+    xcrun notarytool submit "$ROOT/dist/ThingDeck-${TAG}-macos.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    echo "==> Stapling notarization ticket..."
+    xcrun stapler staple "$ROOT/dist/ThingDeck.app"
+    rm -f "$ROOT/dist/ThingDeck-${TAG}-macos.zip"
+    ditto -c -k --sequesterRsrc --keepParent "$ROOT/dist/ThingDeck.app" "$ROOT/dist/ThingDeck-${TAG}-macos.zip"
+  else
+    echo "==> Skipping notarization (no keychain profile '${NOTARY_PROFILE}' found)."
+  fi
+fi
+
 # Refresh local /Applications/ThingDeck.app
 (killall ThingDeck 2>/dev/null || true)
 rm -rf /Applications/ThingDeck.app
