@@ -667,7 +667,7 @@ export const Studio: React.FC = () => {
   const [testingScript, setTestingScript] = useState(false);
   const [displayMenuOpen, setDisplayMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState("0.3.1");
+  const [appVersion, setAppVersion] = useState("0.3.2");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatingOTA, setUpdatingOTA] = useState(false);
   const [otaOverlay, setOtaOverlay] = useState<{ pct: number; message: string; tag: string } | null>(null);
