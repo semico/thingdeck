@@ -729,7 +729,10 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
     }
 
     @objc private func openStudioWindow() {
-        let useBluetoothScheme = !usbConnected && bt.isConnected
+        let useBluetoothScheme = !usbConnected
+        if useBluetoothScheme && !bt.isConnected {
+            _ = bt.connectToPairedCarThing()
+        }
         let host = connectedHost ?? endpoints[0]
         let urlStr = useBluetoothScheme ? "thingdeck://local/studio" : "http://\(host)/studio"
         guard let url = URL(string: urlStr) else { return }
@@ -769,8 +772,18 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
               };
               window.fetch = async function(input, init) {
                 const rawUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-                const u = new URL(rawUrl, location.href);
-                if (!u.pathname.startsWith('/api/') && !u.pathname.startsWith('/plugins/')) {
+                let pathWithQuery = '';
+                if (rawUrl.startsWith('/api/') || rawUrl.startsWith('/plugins/')) {
+                  pathWithQuery = rawUrl;
+                } else {
+                  try {
+                    const u = new URL(rawUrl, location.href);
+                    if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/plugins/')) {
+                      pathWithQuery = u.pathname + u.search;
+                    }
+                  } catch {}
+                }
+                if (!pathWithQuery) {
                   return origFetch(input, init);
                 }
                 const method = (init && init.method) || (typeof input !== 'string' && input.method) || 'GET';
@@ -801,7 +814,7 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
                   window.webkit.messageHandlers.btFetch.postMessage({
                     id,
                     method,
-                    path: u.pathname + u.search,
+                    path: pathWithQuery,
                     contentType,
                     bodyB64
                   });
@@ -819,6 +832,9 @@ final class CarDockAppDelegate: NSObject, NSApplicationDelegate, URLSessionWebSo
             webCfg.setURLSchemeHandler(handler, forURLScheme: "thingdeck")
 
             let webView = WKWebView(frame: win.contentView!.bounds, configuration: webCfg)
+            if #available(macOS 13.3, *) {
+                webView.isInspectable = true
+            }
             webView.uiDelegate = self
             webView.autoresizingMask = [.width, .height]
             win.contentView?.addSubview(webView)

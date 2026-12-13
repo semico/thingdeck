@@ -76,10 +76,29 @@ final class StudioSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
 
-        // Strip `crossorigin` from Vite's index.html so WebKit loads ES modules cleanly on custom scheme
-        if fileURL.lastPathComponent == "index.html", let html = String(data: data, encoding: .utf8) {
-            let cleaned = html.replacingOccurrences(of: " crossorigin", with: "")
-            data = Data(cleaned.utf8)
+        // Inline Vite's CSS & JS bundle directly into index.html for custom scheme `thingdeck://`
+        // so WebKit never hits opaque-origin ES module CORS restrictions.
+        if fileURL.lastPathComponent == "index.html", var html = String(data: data, encoding: .utf8) {
+            if let regex = try? NSRegularExpression(pattern: #"<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>"#),
+               let m = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+               let hrefRange = Range(m.range(at: 1), in: html),
+               let fullRange = Range(m.range, in: html) {
+                let cssRel = String(html[hrefRange]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if let cssStr = try? String(contentsOf: webRoot.appendingPathComponent(cssRel), encoding: .utf8) {
+                    html.replaceSubrange(fullRange, with: "<style>\n\(cssStr)\n</style>")
+                }
+            }
+            if let regex = try? NSRegularExpression(pattern: #"<script[^>]*type="module"[^>]*src="([^"]+)"[^>]*></script>"#),
+               let m = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+               let srcRange = Range(m.range(at: 1), in: html),
+               let fullRange = Range(m.range, in: html) {
+                let jsRel = String(html[srcRange]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if let jsStr = try? String(contentsOf: webRoot.appendingPathComponent(jsRel), encoding: .utf8) {
+                    let safeJS = jsStr.replacingOccurrences(of: "</script>", with: "<\\/script>")
+                    html.replaceSubrange(fullRange, with: "<script type=\"module\">\n\(safeJS)\n</script>")
+                }
+            }
+            data = Data(html.utf8)
         }
 
         let mime = mimeType(for: fileURL.pathExtension)

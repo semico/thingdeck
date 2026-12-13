@@ -861,15 +861,29 @@ export const Studio: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    fetch("/api/config")
-      .then((r) => r.json())
-      .then((cfg: DeckConfig) => {
-        setConfig(cfg);
-        setSelectedPageId(cfg.activePageId || cfg.pages[0]?.id || "");
-        const lang = normalizeLocale(cfg.settings.language);
-        if (lang) setLocale(lang);
-      })
-      .catch(() => flashToast(t("toast.loadErr")));
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    const loadConfig = () => {
+      fetch("/api/config")
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((cfg: DeckConfig) => {
+          if (cancelled) return;
+          if (!cfg || !Array.isArray(cfg.pages)) {
+            retryTimer = window.setTimeout(loadConfig, 1800);
+            return;
+          }
+          setConfig(cfg);
+          setSelectedPageId(cfg.activePageId || cfg.pages[0]?.id || "");
+          const lang = normalizeLocale(cfg.settings?.language);
+          if (lang) setLocale(lang);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            retryTimer = window.setTimeout(loadConfig, 1800);
+          }
+        });
+    };
+    loadConfig();
 
     const pollStatus = () => {
       fetch("/api/status")
